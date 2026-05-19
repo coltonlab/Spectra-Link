@@ -1,88 +1,24 @@
 import numpy as np
 import matplotlib.pyplot as plt
 from scipy.signal import savgol_filter
-from pathlib import Path
-from processors.public.read_colton_files import read_data_simple
 import processors.public.colton_math_functions as cmf
 from utils.project_manager import ProjectManager
+from processors.base_processor import BaseProcessor
 
-# ──────────────────────────────────────────────────────────────────────────────
-# Publication-style Matplotlib settings
-# ──────────────────────────────────────────────────────────────────────────────
-def apply_publication_style():
-    """Sets global Matplotlib parameters for paper-ready plots."""
-    plt.rcParams.update({
-        "font.family":       "serif",
-        "font.serif":        ["Times New Roman"],
-        "font.size":         10,
-        "axes.titlesize":    10,
-        "axes.labelsize":    10,
-        "xtick.labelsize":   8,
-        "ytick.labelsize":   8,
-        "legend.fontsize":   8,
-        "axes.linewidth":    1.2,
-        "lines.linewidth":   1.5,
-        "xtick.direction":   "in",
-        "ytick.direction":   "in",
-        "xtick.major.size":  5,
-        "ytick.major.size":  5,
-        "xtick.top":         True,   # mirror ticks → boxed look
-        "ytick.right":       True,
-        "savefig.dpi":       300,
-        "axes.grid":         False,
-        "figure.facecolor":  "white",
-        "axes.facecolor":    "white",
-    })
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# Colorblind-friendly, high-contrast on white
-TRACE_COLORS = ["#1f4e79", "#c0392b", "#1a7a4a"]
-
-class EAProcessor:
+class EAProcessor(BaseProcessor): 
     SMOOTH_WINDOW = 11   # must be odd
     SMOOTH_POLY   = 3
     OFFSET_STEP   = 1.0   # mOD units added per trace index when offset is on
 
     def __init__(self, parent_window):
-        self.parent_window = parent_window
-        apply_publication_style()
+        super().__init__(parent_window)
 
     # ── internal helpers ──────────────────────────────────────────────────────
 
-    def _get_settings(self) -> dict:
-        return ProjectManager.Session.get_data().get("analysis_settings", {})
-
     def _load_data(self, rel_path):
-        """Loads a data file using the public reader and extracts wl/intensity."""
-        if isinstance(rel_path, dict):
-            rel_path = rel_path.get("path") or rel_path.get("file")
-
-        if isinstance(rel_path, Path):
-            rel_path = str(rel_path)
-
-        if not rel_path:
-            return None, None
-        
-        full_path = self.parent_window.base_dir / Path(rel_path)
-        if not full_path.exists():
-            print(f"File not found: {full_path}")
-            return None, None
-
-        try:
-            # read_data_simple returns a dict of numpy arrays (already phased)
-            data_dict = read_data_simple(str(full_path))
-            
-            # Detect columns: look for Spectrometer (WL) and Phased/R (Intensity)
-            wl_key = next((k for k in data_dict.keys() if "Spectr" in k), None)
-            # Use Phased (V) if available (phased by read_data_simple), else R (V)
-            int_key = "X (V) Phased" if "X (V) Phased" in data_dict else "R (V)"
-            
-            if wl_key and int_key in data_dict:
-                return data_dict[wl_key], data_dict[int_key]
-        except Exception as e:
-            print(f"Error loading {rel_path}: {e}")
-        return None, None
+        """Helper wrapper for BaseProcessor.load_raw_data with EA-specific logic."""
+        wl, intensity = self.load_raw_data(rel_path)
+        return wl, intensity
 
     def _load_traces(self):
         """Load traces from the current experiment JSON."""
@@ -123,10 +59,14 @@ class EAProcessor:
                 # Use public math function: EA = -log(1 + AC/DC) * 1000
                 ea_vals = cmf.EA(int_ac, int_dc_interp)
                 
+                # Extract numeric value for colormap mapping
+                val = entry.get("voltage") or entry.get("temperature") or 0
+
                 traces.append({
                     "wavelengths": wl_ac,
                     "ea": ea_vals,
-                    "label": label
+                    "label": label,
+                    "value": val
                 })
 
         return traces
@@ -173,20 +113,61 @@ class EAProcessor:
     def generate_plot(self, figure) -> bool:
         """Draw all traces onto *figure* according to the current settings."""
         try:
-            settings = self._get_settings()
+            settings = self.get_settings()
             ax = figure.add_subplot(111)
 
             use_ev = settings.get("convert_to_ev", False)
 
-            for idx, trace in enumerate(self._load_traces()):
+            # Get sample and experiment names for the title
+            json_data = ProjectManager.Session.get_data()
+            json_path = ProjectManager.Session.get_path()
+            tech = json_data.get("core", {}).get("technique", "")
+            if json_path:
+                sample_name = json_path.parent.parent.name
+            else:
+                sample_name = json_data.get("core", {}).get("sample_name", "Unknown Sample")
+            experiment_name = json_data.get("core", {}).get("experiment_name", "Unknown Experiment")
+            ax.set_title(f"{sample_name} - {experiment_name}", pad=15)
+
+            # Get colormap for plotting
+            colormap_name = settings.get("colormap_name", "viridis") # Default to 'viridis'
+            cmap = plt.get_cmap(colormap_name)
+
+            # Lazy-load physics traces into memory
+            if self._raw_traces is None:
+                self._raw_traces = self._load_traces()
+            
+            num_traces = len(self._raw_traces)
+            if num_traces == 0:
+                return False
+
+            vals = [t.get("value", 0) for t in self._raw_traces]
+            vmin, vmax = min(vals), max(vals)
+            norm = plt.Normalize(vmin=vmin, vmax=vmax)
+            for idx, trace in enumerate(self._raw_traces):
                 x, y = self._process_trace(
                     trace["wavelengths"],
                     trace["ea"],
                     settings,
                     idx,
                 )
-                color = TRACE_COLORS[idx % len(TRACE_COLORS)]
+                
+                # Use physical value for color if a range exists, else fallback to index
+                if vmin != vmax:
+                    color = cmap(norm(trace.get("value", 0)))
+                else:
+                    color = cmap(idx / (num_traces - 1) if num_traces > 1 else 0.5)
+
                 ax.plot(x, y, color=color, linewidth=1.5, label=trace["label"])
+
+            # Add slender vertical colorbar on the right if enabled
+            if num_traces > 1 and vmin != vmax and settings.get("show_colorbar", True):
+                sm = plt.cm.ScalarMappable(cmap=cmap, norm=norm)
+                # pad=0.02 pulls it closer, fraction=0.04 makes it thin, aspect=30 makes it tall
+                cbar = figure.colorbar(sm, ax=ax, orientation='vertical', pad=0.02, fraction=0.04, aspect=30)
+                cb_label = "Voltage (V)" if "Voltage" in tech else "Temp (K)"
+                cbar.set_label(cb_label, fontsize=9)
+                cbar.ax.tick_params(labelsize=8)
 
             # Axis labels
             if use_ev:
@@ -210,7 +191,6 @@ class EAProcessor:
             for spine in ax.spines.values():
                 spine.set_linewidth(1.2)
 
-            figure.tight_layout()
             return True
 
         except Exception as e:
