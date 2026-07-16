@@ -122,7 +122,10 @@ if __name__ == "__main__":
     dash = KAnalysisDashboard()
     win.setCentralWidget(dash)
 
-    filepath = "Data/Compiled EA Data/Sample EA_series_data_300K.csv"
+    # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
+    filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
+    # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
+    # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
     df = pd.read_csv(filepath)
 
     x = df["Energy (eV)"].values
