@@ -123,8 +123,8 @@ if __name__ == "__main__":
     win.setCentralWidget(dash)
 
     # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
-    filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
     # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
+    filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
     # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
     df = pd.read_csv(filepath)
 

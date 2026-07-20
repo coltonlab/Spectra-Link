@@ -123,7 +123,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
         self.bg_b = self.create_slider_row(bg_lay, "Intercept (b):", -500, 500, 40, 0.01)
         self.step_amp = self.create_slider_row(bg_lay, "Gap Step Amp:", 0, 400, 80, 0.01)
         self.step_eg = self.create_slider_row(bg_lay, "Bandgap Eg (eV):", 1500, 3500, 2830, 0.001)
-        self.step_dx = self.create_slider_row(bg_lay, "Step Curve (dx):", 1, 200, 20, 0.001)
+        self.step_dx = self.create_slider_row(bg_lay, "Step Curve (dx):", 1, 300, 20, 0.001)
         bg_group.setLayout(bg_lay)
         controls_layout.addWidget(bg_group)
 
