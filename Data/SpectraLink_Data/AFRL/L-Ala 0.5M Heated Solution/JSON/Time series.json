@@ -1,0 +1,76 @@
+{
+    "core": {
+        "experiment_name": "Time series",
+        "technique": "ABS Temp Series",
+        "schema_version": "1.0.0"
+    },
+    "data_files": {
+        "none_files": [],
+        "temperature_scans": [
+            {
+                "file": "C:\\Users\\carte\\Downloads\\New folder\\2026-10-02\\Trans 0.5M D-AlaPbI3 Old3 time series 6.xls",
+                "scan_type": "Transmission",
+                "notes": "",
+                "temperature": 6.0
+            },
+            {
+                "file": "C:\\Users\\carte\\Downloads\\New folder\\2026-10-02\\Trans 0.5M D-AlaPbI3 Old3 time series 5.xls",
+                "scan_type": "Transmission",
+                "notes": "",
+                "temperature": 5.0
+            },
+            {
+                "file": "C:\\Users\\carte\\Downloads\\New folder\\2026-10-02\\Trans 0.5M D-AlaPbI3 Old3 time series 4.xls",
+                "scan_type": "Transmission",
+                "notes": "",
+                "temperature": 4.0
+            },
+            {
+                "file": "C:\\Users\\carte\\Downloads\\New folder\\2026-10-02\\Trans 0.5M D-AlaPbI3 Old3 time series 3.xls",
+                "scan_type": "Transmission",
+                "notes": "",
+                "temperature": 3.0
+            },
+            {
+                "file": "C:\\Users\\carte\\Downloads\\New folder\\2026-10-02\\Trans 0.5M D-AlaPbI3 Old3 time series 2.xls",
+                "scan_type": "Transmission",
+                "notes": "",
+                "temperature": 2.0
+            },
+            {
+                "file": "C:\\Users\\carte\\Downloads\\New folder\\2026-10-02\\Trans 0.5M D-AlaPbI3 Old3 time series.xls",
+                "scan_type": "Transmission",
+                "notes": "",
+                "temperature": 0.0
+            }
+        ],
+        "blank_file": {
+            "path": "C:\\Users\\carte\\Downloads\\New folder\\2026-09-25\\Blank L-AlaPbI3 0.5M 45s Spin.xls",
+            "notes": ""
+        }
+    },
+    "parameters": {
+        "temperature": 295.0,
+        "author": ""
+    },
+    "analysis_settings": {
+        "show_title": false,
+        "plot_title": "",
+        "line_width": 1.5,
+        "scaling_factor": 1.0,
+        "smooth_data": false,
+        "smooth_window": 11,
+        "smooth_poly": 3,
+        "convert_to_ev": true,
+        "normalize_to_peak": false,
+        "min_wavelength": 0.0,
+        "max_wavelength": 5000.0,
+        "show_colorbar": false,
+        "colormap_name": "viridis",
+        "show_zero_line": false,
+        "show_vertical_lines": true,
+        "vertical_lines": [],
+        "show_legend": false,
+        "legend_label": ""
+    }
+}
