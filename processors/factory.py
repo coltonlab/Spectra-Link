@@ -16,6 +16,8 @@ def get_processor(tech: str, parent_window):
         "absorption": ("processors.abs_processor", "ABSProcessor"),
         "abs temp series": ("processors.abs_temp_processor", "ABSTempProcessor"),
         "ea temp series": ("processors.ea_temp_processor", "EATempProcessor"),
+        "cd series": ("processors.cd_series_processor", "CDSeriesProcessor"),
+        "circular dichroism": ("processors.cd_processor", "CDProcessor"),
         "impedance calibration": ("processors.impedance_calibration_processor", "ImpedanceCalibrationProcessor"),
     }
 

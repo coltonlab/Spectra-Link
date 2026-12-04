@@ -121,7 +121,11 @@ class EATempProcessor(BaseProcessor):
     def _process_trace(self, wl, ea, settings, trace_idx):
         x, y = wl.copy(), ea.copy()
 
-        # 0. Wavelength Cutoff (nm)
+        if settings.get("smooth_data"):
+            if len(y) > self.SMOOTH_WINDOW:
+                y = savgol_filter(y, self.SMOOTH_WINDOW, self.SMOOTH_POLY)
+
+        # Apply wavelength boundaries after smoothing to avoid edge artifacts.
         w_min = settings.get("min_wavelength", 0.0)
         w_max = settings.get("max_wavelength", 10000.0)
         mask = (x >= w_min) & (x <= w_max)
@@ -129,10 +133,6 @@ class EATempProcessor(BaseProcessor):
 
         if len(x) == 0:
             return x, y
-
-        if settings.get("smooth_data"):
-            if len(y) > self.SMOOTH_WINDOW:
-                y = savgol_filter(y, self.SMOOTH_WINDOW, self.SMOOTH_POLY)
 
         if settings.get("flip_sign"):
             y = -y

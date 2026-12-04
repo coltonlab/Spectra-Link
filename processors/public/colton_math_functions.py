@@ -14,6 +14,12 @@ def EA(voltage_X, trans):
     return np.log(1 + voltage_X / trans) * 1000 # Removed negetive sign due to phase shift in the data, this is just a convention and can be changed back if desired.
 
 
+'''Calculate circular dichroism in millidegrees from the AC and DC signals.'''
+def circular_dichrosim(AC, DC):
+    return (-32982 / (np.log(10) * sps.j1(0.587 * np.pi))) * (AC / DC) * np.sqrt(2)
+
+
+
 ''' This program uses a for loop and finds the min value for Y in 10 iterations, it then does another 10 at a smaller step size '''
 def phase_data(dataAll, x_name='X (V)', y_name='Y (V)'):
     data = dataAll.copy()

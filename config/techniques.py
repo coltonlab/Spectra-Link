@@ -91,7 +91,8 @@ TECHNIQUE_CONFIG = {
     "EA Voltage Series": {
         "badge_color":      "#4a2a1a",
         "badge_text_color": "#e3a87e",
-        "scan_types": ["Blank", "Transmission", "Voltage", "None"],
+        "scan_types": ["Blank", "Transmission", "Voltage", "Voltage Series", "None"],
+        "series_scan_types": ["Voltage Series"],
         "json_key_map": {
             "Blank":        "blank_file",
             "Transmission": "transmission_file",
@@ -184,11 +185,11 @@ TECHNIQUE_CONFIG = {
     "Circular Dichroism (CD)": {
         "badge_color":      "#1a4a2a",
         "badge_text_color": "#7ee3a8",
-        "scan_types": ["Background", "Sample", "None"],
+        "scan_types": ["Trans", "CD", "None"],
         "json_key_map": {
-            "Background": "background_file",
-            "Sample":     "sample_file",
-            "None":       "none_files",
+            "Trans": "trans_file",
+            "CD":    "cd_file",
+            "None":  "none_files",
         },
         "global_params": [
             {
@@ -202,20 +203,80 @@ TECHNIQUE_CONFIG = {
                 "key": "pem_retardation", "label": "PEM Retardation",
                 "min": 0.0, "max": 5.0, "default": 0.25, "step": 0.01, "decimals": 2,
             },
+            {
+                "key": "rotation", "label": "Sample Rotation (°)",
+                "min": 0, "max": 360, "default": 0, "step": 1, "decimals": 0,
+            },
         ],
-        "local_param": {
-            "key": "rotation", "label": "Sample Rotation (°)",
-            "min": 0, "max": 360, "default": 0, "step": 1, "decimals": 0,
-            "active_scan_types": ["Sample"],
-        },
+        "local_param": None,
         "analysis_options": [
+            "show_title",
+            "plot_title",
+            "sample_label",
+            "line_width",
+            "scaling_factor",
+            "trace_color",
             "smooth_data",
+            "smooth_window",
+            "smooth_poly",
             "convert_to_ev",
+            "show_vertical_lines",
+            "vertical_lines",
+            "min_wavelength",
+            "max_wavelength",
             "normalize_to_peak",
             "show_legend",
             "legend_label",
-            "trace_color",
+        ],
+    },
+
+    # ── Circular Dichroism — Temperature Series ───────────────────────────────
+    "CD Series": {
+        "badge_color":      "#1a4a2a",
+        "badge_text_color": "#7ee3a8",
+        "scan_types": ["Trans", "CD", "None"],
+        "json_key_map": {
+            "Trans": "trans_file",
+            "CD":    "cd_file",
+            "None":  "none_files",
+        },
+        "global_params": [
+            {
+                "key": "author", "label": "Author", "type": "text", "default": "",
+            },
+            {
+                "key": "pem_retardation", "label": "PEM Retardation",
+                "min": 0.0, "max": 5.0, "default": 0.25, "step": 0.01, "decimals": 2,
+            },
+            {
+                "key": "rotation", "label": "Sample Rotation (°)",
+                "min": 0, "max": 360, "default": 0, "step": 1, "decimals": 0,
+            },
+        ],
+        "local_param": {
+            "key": "temperature", "label": "Temperature (K)",
+            "min": 0, "max": 9999, "default": 295, "step": 1, "decimals": 0,
+            "active_scan_types": ["Trans", "CD"],
+        },
+        "analysis_options": [
+            "show_title",
+            "plot_title",
+            "line_width",
+            "scaling_factor",
+            "smooth_data",
+            "smooth_window",
+            "smooth_poly",
+            "convert_to_ev",
+            "normalize_to_peak",
+            "min_wavelength",
+            "max_wavelength",
+            "show_colorbar",
+            "colormap_name",
+            "show_zero_line",
+            "show_vertical_lines",
             "vertical_lines",
+            "show_legend",
+            "legend_label",
         ],
     },
 
@@ -312,6 +373,7 @@ SCAN_TYPE_COLORS = {
     "Transmission": ("#2b3d5c", "#d5e1f0"),  # Soft Blue
     "Reference":    ("#3d2b4a", "#e8d5f0"),  # Soft Purple
     "Voltage":      ("#4a3a1e", "#f0e6d5"),  # Soft Gold/Tan
+    "Voltage Series": ("#5a3a1e", "#f0d8c0"),
     "Background":   ("#1e3a4a", "#d5e4f0"),  # Soft Deep Blue
     "Sample":       ("#2b3d5c", "#d5e1f0"),  # Soft Blue
     "Open":         ("#4a2a1a", "#e3a87e"),
@@ -385,7 +447,7 @@ ANALYSIS_OPTION_META: dict[str, dict] = {
     },
     "flip_sign": {
         "label":   "Flip Sign",
-        "tooltip": "Flip the sign of the differential signal (EA-specific)",
+        "tooltip": "Flip the sign of the differential signal",
         "category": "Preprocessing",
     },
     "smooth_window": {

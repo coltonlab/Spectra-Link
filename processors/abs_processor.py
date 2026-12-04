@@ -92,18 +92,7 @@ class ABSProcessor(BaseProcessor):
         x = wl.copy()
         y = ab.copy()
 
-        # 0. Wavelength Cutoff (nm)
-        # Applied first so smoothing/normalization ignores cropped data
-        w_min = settings.get("min_wavelength", 0.0)
-        w_max = settings.get("max_wavelength", 10000.0)
-        mask = (x >= w_min) & (x <= w_max)
-        x = x[mask]
-        y = y[mask]
-
-        if len(x) == 0:
-            return x, y
-
-        # 1. Smooth
+        # Smooth the complete trace before applying wavelength boundaries.
         if settings.get("smooth_data"):
             win = int(settings.get("smooth_window", self.SMOOTH_WINDOW))
             poly = int(settings.get("smooth_poly", self.SMOOTH_POLY))
@@ -114,6 +103,16 @@ class ABSProcessor(BaseProcessor):
 
             if len(y) > win:
                 y = savgol_filter(y, window_length=win, polyorder=poly)
+
+        # 0. Wavelength Cutoff (nm)
+        w_min = settings.get("min_wavelength", 0.0)
+        w_max = settings.get("max_wavelength", 10000.0)
+        mask = (x >= w_min) & (x <= w_max)
+        x = x[mask]
+        y = y[mask]
+
+        if len(x) == 0:
+            return x, y
 
         # 3. Normalize (before offset so scale is clean)
         if settings.get("normalize_to_peak"):

@@ -1,11 +1,14 @@
+from pathlib import Path
+
 import numpy as np
-from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QFrame
+from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QFrame, QMessageBox
 from PyQt6.QtCore import Qt
 from modeling_engines.base_modeling_dashboard import BaseModelingDashboard
 from modeling_engines.registry import MODELING_REGISTRY
 from utils.app_logger import logger
 from processors.factory import get_processor
 from ui.theme import get_theme # Import get_theme for placeholder styling
+from utils.project_manager import ProjectManager
 
 class ModelingTab(QWidget):
     """
@@ -37,9 +40,11 @@ class ModelingTab(QWidget):
 
         # 2. The Dynamic Stage
         self._stage_widget = QWidget()
+        self._stage_widget.setAcceptDrops(True)
         self._stage_layout = QVBoxLayout(self._stage_widget)
         self._stage_layout.setContentsMargins(0, 0, 0, 0)
         self._current_dashboard: BaseModelingDashboard | None = None
+        self._stage_widget.installEventFilter(self)
         
         # Placeholder for when no dashboard is loaded
         self._placeholder_label = QLabel("Select an experiment to load a modeling tool.")
@@ -47,10 +52,72 @@ class ModelingTab(QWidget):
         self._stage_layout.addWidget(self._placeholder_label)
 
         self.layout.addWidget(self._stage_widget, stretch=1)
+        self.setAcceptDrops(True)
 
         # Internal state to store the current data context
         self._active_data_context = {"x": None, "y": None, "meta": None}
         self._available_classes = []
+
+    def dragEnterEvent(self, event):
+        if event.mimeData().hasText():
+            text = event.mimeData().text().strip()
+            if text and Path(text).suffix.lower() == ".json":
+                event.acceptProposedAction()
+
+    def dragMoveEvent(self, event):
+        if event.mimeData().hasText():
+            text = event.mimeData().text().strip()
+            if text and Path(text).suffix.lower() == ".json":
+                event.acceptProposedAction()
+
+    def dropEvent(self, event):
+        text = event.mimeData().text().strip()
+        if not text:
+            return
+
+        path = Path(text)
+        if not path.exists():
+            QMessageBox.warning(self, "Invalid Drop", "That dragged item is not a valid experiment file.")
+            return
+
+        self._copy_fit_from_json_path(path)
+        event.acceptProposedAction()
+
+    def _copy_fit_from_json_path(self, json_path: Path):
+        data = ProjectManager.read_json(json_path)
+        fit_data = data.get("analysis_settings", {}).get("ea_absorption_fitter_data")
+        if not fit_data:
+            QMessageBox.information(
+                self,
+                "No Saved EA Fit",
+                f"{json_path.name} does not contain a saved EA absorption fit to copy.",
+            )
+            return
+
+        dashboard = self._current_dashboard
+        if dashboard is None or not hasattr(dashboard, "apply_fit_snapshot"):
+            QMessageBox.information(
+                self,
+                "No Active Model",
+                "Load the EA absorption modeling dashboard before dropping a saved fit onto it.",
+            )
+            return
+
+        source_name = data.get("core", {}).get("experiment_name") or json_path.stem
+        reply = QMessageBox.question(
+            self,
+            "Copy Fit from Sample",
+            f"Copy the saved fit from '{source_name}' onto the current model?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            dashboard.apply_fit_snapshot(fit_data)
+            QMessageBox.information(
+                self,
+                "Fit Copied",
+                f"The saved fit from '{source_name}' has been applied to the current model.",
+            )
 
     def refresh_from_session(self):
         """
@@ -100,9 +167,20 @@ class ModelingTab(QWidget):
             else:
                 raw_traces = processor._load_traces(data)
                 if raw_traces:
-                    # Determine primary data key (ea for EA series, absorbance for ABS)
-                    d_key = "ea" if "ea" in raw_traces[0] else "absorbance"
-                    x, y = processor._process_trace(raw_traces[0]["wavelengths"], raw_traces[0][d_key], settings, 0)
+                    d_key = next(
+                        (key for key in ("ea", "absorbance", "cd") if key in raw_traces[0]),
+                        None,
+                    )
+                    if d_key is None:
+                        raise KeyError(
+                            f"Processor trace has no supported signal field: {list(raw_traces[0])}"
+                        )
+                    x, y = processor._process_trace(
+                        raw_traces[0]["wavelengths"],
+                        raw_traces[0][d_key],
+                        settings,
+                        0,
+                    )
                     self._active_data_context = {"x": x, "y": y, "meta": data}
                 else:
                     self._active_data_context = {"x": None, "y": None, "meta": data}
