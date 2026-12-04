@@ -3,7 +3,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.signal import savgol_filter
 from pathlib import Path
-from processors.public.read_colton_files import read_data_simple
+from processors.public.read_colton_files import read_data_simple, read_voltage_series_data
 from mpl_toolkits.axes_grid1.inset_locator import inset_axes
 import processors.public.colton_math_functions as cmf
 from utils.app_logger import logger # Import the global logger
@@ -48,6 +48,37 @@ class EAProcessor(BaseProcessor):
         # 3. Process each AC trace into EA signal
         for entry in scan_list:
             rel_path = entry.get("file")
+            if entry.get("scan_type") == "Voltage Series":
+                if isinstance(rel_path, dict):
+                    rel_path = rel_path.get("path") or rel_path.get("file")
+                if not rel_path:
+                    logger.warning("Skipping Oscope voltage-series entry without a file path.")
+                    continue
+                full_path = Path(rel_path)
+                if not full_path.is_absolute():
+                    full_path = Path(self.parent_window.base_dir) / full_path
+                try:
+                    voltage_data = read_voltage_series_data(str(full_path))
+                except (OSError, ValueError):
+                    logger.exception(f"Could not load Oscope voltage series from {full_path}")
+                    continue
+
+                for voltage, voltage_df in voltage_data.items():
+                    wavelengths = voltage_df["Digikrom Spectr.:0 (?)"].to_numpy()
+                    intensity = voltage_df["X (V) Phased"].to_numpy()
+                    dc_interp = np.interp(wavelengths, wl_dc, int_dc)
+                    ea_vals = cmf.EA(intensity, dc_interp)
+                    voltage_label = f"{voltage:g} V"
+                    if settings.get("legend_label"):
+                        voltage_label = f"{settings['legend_label'].strip()} ({voltage_label})"
+                    traces.append({
+                        "wavelengths": wavelengths,
+                        "ea": ea_vals,
+                        "label": voltage_label,
+                        "value": voltage,
+                    })
+                continue
+
             # Determine label
             if settings.get("legend_label"):
                 base_label = settings.get("legend_label").strip()
@@ -97,16 +128,7 @@ class EAProcessor(BaseProcessor):
         x = wl.copy()
         y = ea.copy()
 
-        # 0. Wavelength Cutoff (nm)
-        w_min = settings.get("min_wavelength", 0.0)
-        w_max = settings.get("max_wavelength", 10000.0)
-        mask = (x >= w_min) & (x <= w_max)
-        x, y = x[mask], y[mask]
-
-        if len(x) == 0:
-            return x, y
-
-        # 1. Smooth
+        # Smooth the complete trace before applying wavelength boundaries.
         if settings.get("smooth_data"):
             win = int(settings.get("smooth_window", self.SMOOTH_WINDOW))
             poly = int(settings.get("smooth_poly", self.SMOOTH_POLY))
@@ -115,6 +137,15 @@ class EAProcessor(BaseProcessor):
 
             if len(y) > win:
                 y = savgol_filter(y, window_length=win, polyorder=poly)
+
+        # 0. Wavelength Cutoff (nm)
+        w_min = settings.get("min_wavelength", 0.0)
+        w_max = settings.get("max_wavelength", 10000.0)
+        mask = (x >= w_min) & (x <= w_max)
+        x, y = x[mask], y[mask]
+
+        if len(x) == 0:
+            return x, y
 
         # 3. Flip Sign (Phase correction)
         if settings.get("flip_sign"):

@@ -8,7 +8,7 @@ from modeling_engines.dummy_dashboard import DummyDashboard
 from modeling_engines.fk_modeling_dashboard import FKModelingDashboard
 from modeling_engines.k_analysis.k_analysis_dashboard import KAnalysisDashboard
 from modeling_engines.absorption_fitter_dashboard import AbsorptionFitterDashboard
-from modeling_engines.ea_absorption_fitter_dashboard import EAAbsorptionFitterDashboard
+from modeling_engines.ea_absorption_fitter import EAAbsorptionFitterDashboard
 from modeling_engines.abs_temp_fitter_dashboard import AbsorptionTempFitterDashboard
 from modeling_engines.impedance_calibration_dashboard import ImpedanceCalibrationDashboard
 
@@ -22,5 +22,6 @@ MODELING_REGISTRY = {
     "ABS Temp Series": [AbsorptionTempFitterDashboard, DummyDashboard],
     "Impedance Calibration": [ImpedanceCalibrationDashboard, DummyDashboard],
     "Circular Dichroism (CD)": [],
+    "CD Series": [],
     "Photoluminescence (PL)": []
 }

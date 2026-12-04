@@ -2,14 +2,171 @@ import numpy as np
 from scipy.optimize import curve_fit
 
 
+def calculate_v_off(v_on, delta_v):
+    """Return the baseline voltage with the lower absolute magnitude."""
+    v_on = float(v_on)
+    delta_v = abs(float(delta_v))
+
+    candidates = (v_on - delta_v, v_on + delta_v)
+    return min(candidates, key=lambda voltage: abs(voltage))
+
+
+def calculate_delta_v_squared(v_on, delta_v):
+    """Calculate V_on**2 - V_off**2 for an applied/baseline voltage pair."""
+    v_off = calculate_v_off(v_on, delta_v)
+    return float(v_on**2 - v_off**2)
+
+
+def calculate_V_off(V_on, delta_V):
+    """Camel-case compatibility alias for calculate_v_off."""
+    return calculate_v_off(V_on, delta_V)
+
+
+def calculate_delta_V_squared(V_on, delta_V):
+    """Camel-case compatibility alias for calculate_delta_v_squared."""
+    return calculate_delta_v_squared(V_on, delta_V)
+
+
+def baseline_power_law(V_on, K, n, V_off):
+    """Signal = K * (V_on**n - V_off**n)."""
+    V_on = np.asarray(V_on, dtype=float)
+    V_off = float(V_off)
+    def signed_power(voltage):
+        voltage = np.asarray(voltage, dtype=float)
+        return np.sign(voltage) * np.power(np.abs(voltage), n)
+
+    return K * (signed_power(V_on) - signed_power(V_off))
+
+
+def fit_baseline_power_law(V_on, amplitudes, V_off, equal_weights=False):
+    V_on = np.asarray(V_on, dtype=float)
+    amplitudes = np.asarray(amplitudes, dtype=float)
+    V_off = float(V_off)
+
+    mask = (
+        np.isfinite(V_on)
+        & np.isfinite(amplitudes)
+        & (V_on >= 0)
+        & (V_on > V_off)
+        & (amplitudes > 0)
+    )
+    V_on = V_on[mask]
+    amplitudes = amplitudes[mask]
+    if len(V_on) < 3:
+        raise ValueError("At least three positive data points are required for a stable power-law fit.")
+
+    order = np.argsort(V_on)
+    V_on = V_on[order]
+    amplitudes = amplitudes[order]
+    differences = np.power(V_on, 2) - np.power(V_off, 2)
+    positive = differences > 0
+    K_guess = np.max(amplitudes[positive] / differences[positive]) if np.any(positive) else 1e-6
+
+    weights = None if equal_weights else 1.0 / np.maximum(amplitudes, 1e-12)
+    parameters, covariance = curve_fit(
+        lambda voltage, K, n: baseline_power_law(voltage, K, n, V_off),
+        V_on,
+        amplitudes,
+        p0=(K_guess, 2.0),
+        bounds=((0.0, 0.1), (np.inf, 10.0)),
+        sigma=weights,
+        absolute_sigma=False,
+        maxfev=10000,
+    )
+    K, n = parameters
+    fitted = baseline_power_law(V_on, K, n, V_off)
+    residuals = amplitudes - fitted
+    n_error = float(np.sqrt(max(covariance[1, 1], 0.0))) if covariance is not None else np.nan
+
+    return {
+        "K": float(K),
+        "n": float(n),
+        "n_error": n_error,
+        "fitted_amplitudes": fitted,
+        "studentized_res": residuals,
+        "covariance": covariance,
+        "V_off": V_off,
+    }
+
+
 def power_law(voltages, a, b):
     return a * np.power(voltages, b)
 
-def _compute_weighted_studentized_residuals(voltages, amplitudes):
+
+def pade_model(V, A, B):
+    voltage_squared = np.asarray(V, dtype=float) ** 2
+    return (A * voltage_squared) / (1.0 + B * voltage_squared)
+
+
+def pade_approximation(voltages, A, B):
+    return pade_model(voltages, A, B)
+
+
+def fit_pade_approximation(electric_fields, amplitudes, equal_weights=False):
+    electric_fields = np.asarray(electric_fields, dtype=float)
+    amplitudes = np.asarray(amplitudes, dtype=float)
+
+    mask = (
+        np.isfinite(electric_fields)
+        & np.isfinite(amplitudes)
+        & (electric_fields > 0)
+        & (amplitudes > 0)
+    )
+    electric_fields = electric_fields[mask]
+    amplitudes = amplitudes[mask]
+
+    if len(electric_fields) < 3:
+        raise ValueError("At least three positive data points are required for a stable Pade fit.")
+
+    order = np.argsort(electric_fields)
+    inverse_order = np.argsort(order)
+    electric_fields = electric_fields[order]
+    amplitudes = amplitudes[order]
+    field_squared = electric_fields ** 2
+    initial_A = amplitudes[0] / field_squared[0]
+    parameters, covariance = curve_fit(
+        pade_model,
+        electric_fields,
+        amplitudes,
+        p0=(initial_A, 1e-7),
+        bounds=(0.0, np.inf),
+        x_scale="jac",
+        maxfev=10000,
+    )
+    A, B = parameters
+    fitted_amplitudes = pade_model(electric_fields, A, B)
+
+    denominator = 1.0 + B * field_squared
+    jacobian = np.column_stack(
+        (
+            field_squared / denominator,
+            -A * field_squared ** 2 / denominator ** 2,
+        )
+    )
+    q_matrix, _ = np.linalg.qr(jacobian, mode="reduced")
+    leverage = np.sum(q_matrix ** 2, axis=1)
+    residuals = amplitudes - fitted_amplitudes
+    residual_scale = np.sqrt(
+        np.sum(residuals**2)
+        / (len(amplitudes) - 2)
+        * np.maximum(1.0 - leverage, 0.0)
+    )
+    residual_scale = np.where(residual_scale == 0, 1e-10, residual_scale)
+
+    return {
+        "A": float(A),
+        "B": float(B),
+        "fitted_amplitudes": fitted_amplitudes[inverse_order],
+        "studentized_res": (residuals / residual_scale)[inverse_order],
+        "covariance": covariance,
+    }
+
+
+def _compute_weighted_studentized_residuals(voltages, amplitudes, equal_weights=False):
     """Calculates internally studentized residuals, weighted slope (k), 
 
     intercept, and the standard error of the slope for a log-log fit.
-    Weights are based on squared linear amplitudes (w = Amp^2).
+    By default, weights are based on squared linear amplitudes (w = Amp^2).
     """
     # 1. Transform coordinates to the log domain
     x = np.log10(voltages)
@@ -17,8 +174,8 @@ def _compute_weighted_studentized_residuals(voltages, amplitudes):
     n = len(x)
     p = 2  # Number of parameters (slope and intercept)
     
-    # 2. Define weights based on the square of the raw linear amplitudes
-    weights = amplitudes ** 2
+    # 2. Use unit weights on request; otherwise weight by squared amplitudes.
+    weights = np.ones_like(amplitudes) if equal_weights else amplitudes ** 2
     
     # 3. Perform Weighted Linear Regression in the log-log domain
     slope, intercept = np.polyfit(x, y, 1, w=np.sqrt(weights))
@@ -63,7 +220,7 @@ def _compute_weighted_studentized_residuals(voltages, amplitudes):
     # Returns EVERYTHING you need for your UI text and plots
     return studentized_res, slope, intercept, slope_err
 
-def fit_power_law(voltages, amplitudes, p0=None):
+def fit_power_law(voltages, amplitudes, p0=None, equal_weights=False):
     voltages = np.asarray(voltages, dtype=float)
     amplitudes = np.asarray(amplitudes, dtype=float)
 
@@ -79,7 +236,9 @@ def fit_power_law(voltages, amplitudes, p0=None):
         p0 = [a_guess, 1.0]
 
     try:
-        studentized_res, slope, intercept, slope_err = _compute_weighted_studentized_residuals(voltages, amplitudes)
+        studentized_res, slope, intercept, slope_err = _compute_weighted_studentized_residuals(
+            voltages, amplitudes, equal_weights=equal_weights
+        )
         return {
             "a": float(10**intercept),
             "k": float(slope),

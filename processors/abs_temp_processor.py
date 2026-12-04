@@ -66,7 +66,11 @@ class ABSTempProcessor(BaseProcessor):
     def _process_trace(self, wl, ab, settings, trace_idx):
         x, y = wl.copy(), ab.copy()
 
-        # 0. Wavelength Cutoff (nm)
+        if settings.get("smooth_data"):
+            if len(y) > self.SMOOTH_WINDOW:
+                y = savgol_filter(y, self.SMOOTH_WINDOW, self.SMOOTH_POLY)
+
+        # Apply wavelength boundaries after smoothing to avoid edge artifacts.
         w_min = settings.get("min_wavelength", 0.0)
         w_max = settings.get("max_wavelength", 10000.0)
         mask = (x >= w_min) & (x <= w_max)
@@ -75,9 +79,6 @@ class ABSTempProcessor(BaseProcessor):
         if len(x) == 0:
             return x, y
 
-        if settings.get("smooth_data"):
-            if len(y) > self.SMOOTH_WINDOW:
-                y = savgol_filter(y, self.SMOOTH_WINDOW, self.SMOOTH_POLY)
         if settings.get("normalize_to_peak"):
             peak = np.max(np.abs(y))
             if peak > 0: y /= peak

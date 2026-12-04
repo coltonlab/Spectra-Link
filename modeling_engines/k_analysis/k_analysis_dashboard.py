@@ -22,7 +22,7 @@ except (ImportError, ModuleNotFoundError):
 class KAnalysisDashboard(BaseModelingDashboard):
     """
     K-Analysis Dashboard for EA Voltage Series.
-    Finds the power-law dependence (k) of the EA peak vs Electric Field.
+    Finds the power-law dependence of the EA peak vs applied voltage.
     """
 
     def __init__(self, parent=None):
@@ -122,9 +122,9 @@ if __name__ == "__main__":
     dash = KAnalysisDashboard()
     win.setCentralWidget(dash)
 
-    # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
-    # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
     filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
+    # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
+    # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
     # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
     df = pd.read_csv(filepath)
 

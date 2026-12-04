@@ -4,11 +4,13 @@ import pyqtgraph as pg
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QFrame,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QPushButton,
+    QDoubleSpinBox,
     QTextEdit,
     QVBoxLayout,
     QWidget,
@@ -64,8 +66,66 @@ class KAnalysisUiWidget(QWidget):
         self.btn_toggle_view = QPushButton("📊 Switch to Log-Log Plot", self)
         controls.addWidget(self.btn_toggle_view)
 
+        controls.addWidget(QLabel("Voltage-to-field divisor (V per kV/cm):", self))
+        self.field_divisor_spin = QDoubleSpinBox(self)
+        self.field_divisor_spin.setRange(0.0001, 1000000.0)
+        self.field_divisor_spin.setDecimals(4)
+        self.field_divisor_spin.setSingleStep(0.1)
+        self.field_divisor_spin.setValue(5.0)
+        self.field_divisor_spin.setToolTip(
+            "Electric field (kV/cm) = voltage (V) / this divisor."
+        )
+        controls.addWidget(self.field_divisor_spin)
+
+        controls.addWidget(QLabel("Baseline voltage V_off (V):", self))
+        self.v_off_spin = QDoubleSpinBox(self)
+        self.v_off_spin.setRange(-1000000.0, 1000000.0)
+        self.v_off_spin.setDecimals(4)
+        self.v_off_spin.setSingleStep(1.0)
+        self.v_off_spin.setValue(-5.0)
+        self.v_off_spin.setToolTip(
+            "Known baseline voltage. V_on = V_off + polarity_sign * delta_V."
+        )
+        controls.addWidget(self.v_off_spin)
+        self.V_off_spin = self.v_off_spin
+
+        controls.addWidget(QLabel("Delta-V polarity:", self))
+        self.delta_polarity_combo = QComboBox(self)
+        self.delta_polarity_combo.addItem("Positive: V_on = V_off + delta_V", 1)
+        self.delta_polarity_combo.addItem("Negative: V_on = V_off - delta_V", -1)
+        controls.addWidget(self.delta_polarity_combo)
+
+        self.btn_equal_weights = QPushButton("Use Equal Weights", self)
+        self.btn_equal_weights.setCheckable(True)
+        self.btn_equal_weights.setToolTip(
+            "Give every data point equal weight instead of weighting by squared amplitude."
+        )
+        controls.addWidget(self.btn_equal_weights)
+
         checkbox_row = QVBoxLayout()
-        self.chk_show_fits = QCheckBox("Show Gaussian Fits", self)
+        checkbox_row.addWidget(QLabel("Peak fit model:", self))
+        self.peak_fit_combo = QComboBox(self)
+        self.peak_fit_combo.addItem("Gaussian", "gaussian")
+        self.peak_fit_combo.addItem("Voigt", "voigt")
+        self.peak_fit_combo.addItem("Skewed Gaussian (erf)", "skewed_gaussian")
+        self.peak_fit_combo.setToolTip(
+            "Choose the line shape used to fit each peak in the selected energy range."
+        )
+        checkbox_row.addWidget(self.peak_fit_combo)
+
+        self.chk_pade_fit = QCheckBox("Use Pade Approximation Fit", self)
+        self.chk_pade_fit.setToolTip(
+            "Legacy fit option; the K-analysis plot uses the baseline-aware power-law fit."
+        )
+        checkbox_row.addWidget(self.chk_pade_fit)
+
+        self.chk_linear_plot = QCheckBox("Use Linear Plot Axes", self)
+        self.chk_linear_plot.setToolTip(
+            "Show the peak-amplitude plot with linear axes instead of log-log axes."
+        )
+        checkbox_row.addWidget(self.chk_linear_plot)
+
+        self.chk_show_fits = QCheckBox("Show Peak Fits", self)
         self.chk_show_fits.setChecked(True)
         checkbox_row.addWidget(self.chk_show_fits)
 

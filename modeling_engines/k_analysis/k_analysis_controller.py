@@ -28,10 +28,12 @@ except (ImportError, ModuleNotFoundError):
 try:
     from modeling_engines.k_analysis.k_analysis_ui import build_k_analysis_ui
     from modeling_engines.k_analysis.k_analysis_analysis import fit_gaussian as gaussian_fit, perform_k_analysis as run_k_analysis
+    from modeling_engines.k_analysis.k_analysis_peak_fit import fit_peak_profile
     from modeling_engines.k_analysis.k_analysis_interactions import KAnalysisInteractionController
 except (ImportError, ModuleNotFoundError):
     from k_analysis_ui import build_k_analysis_ui
     from k_analysis_analysis import fit_gaussian as gaussian_fit, perform_k_analysis as run_k_analysis
+    from k_analysis_peak_fit import fit_peak_profile
     from k_analysis_interactions import KAnalysisInteractionController
 
 
@@ -54,6 +56,14 @@ class KAnalysisAppController:
         self.dashboard.btn_remove_range = self.dashboard.ui.btn_remove_range
         self.dashboard.range_list_widget = self.dashboard.ui.range_list_widget
         self.dashboard.btn_toggle_view = self.dashboard.ui.btn_toggle_view
+        self.dashboard.field_divisor_spin = self.dashboard.ui.field_divisor_spin
+        self.dashboard.v_off_spin = self.dashboard.ui.v_off_spin
+        self.dashboard.V_off_spin = self.dashboard.ui.V_off_spin
+        self.dashboard.delta_polarity_combo = self.dashboard.ui.delta_polarity_combo
+        self.dashboard.btn_equal_weights = self.dashboard.ui.btn_equal_weights
+        self.dashboard.peak_fit_combo = self.dashboard.ui.peak_fit_combo
+        self.dashboard.chk_pade_fit = self.dashboard.ui.chk_pade_fit
+        self.dashboard.chk_linear_plot = self.dashboard.ui.chk_linear_plot
         self.dashboard.chk_show_fits = self.dashboard.ui.chk_show_fits
         self.dashboard.chk_show_cooks = self.dashboard.ui.chk_show_cooks
         self.dashboard.curve_list_widget = self.dashboard.ui.curve_list_widget
@@ -70,6 +80,13 @@ class KAnalysisAppController:
         self.dashboard.range_list_widget.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.dashboard.range_list_widget.customContextMenuRequested.connect(self._show_range_context_menu)
         self.dashboard.btn_toggle_view.clicked.connect(self.toggle_view)
+        self.dashboard.field_divisor_spin.valueChanged.connect(self.perform_k_analysis)
+        self.dashboard.v_off_spin.valueChanged.connect(self.perform_k_analysis)
+        self.dashboard.delta_polarity_combo.currentIndexChanged.connect(self.perform_k_analysis)
+        self.dashboard.btn_equal_weights.toggled.connect(self.perform_k_analysis)
+        self.dashboard.chk_pade_fit.stateChanged.connect(self.update_view)
+        self.dashboard.chk_linear_plot.stateChanged.connect(self.update_view)
+        self.dashboard.peak_fit_combo.currentIndexChanged.connect(self.update_view)
         self.dashboard.chk_show_fits.stateChanged.connect(self.update_view)
         self.dashboard.chk_show_cooks.stateChanged.connect(self.update_view)
         self.dashboard.curve_list_widget.itemChanged.connect(self.on_curve_item_changed)
@@ -147,18 +164,29 @@ class KAnalysisAppController:
                         if np.sum(mask) >= 4:
                             x_slice = x[mask]
                             y_slice = y[mask]
-                            popt = self.fit_gaussian(x_slice, y_slice)
-                            if popt is not None:
+                            peak_fit = self.fit_peak(x_slice, y_slice)
+                            if peak_fit is not None:
                                 x_smooth = np.linspace(min_x, max_x, 100)
-                                A, x0, sigma, C = popt
-                                y_fit = A * np.exp(-((x_smooth - x0) ** 2) / (2 * sigma ** 2)) + C
+                                y_fit = peak_fit.evaluate(x_smooth)
                                 fit_pen = pg.mkPen(color, width=2, style=Qt.PenStyle.DashLine)
                                 self.dashboard.plot.plot(x_smooth, y_fit, pen=fit_pen)
         else:
-            self.dashboard.plot.setTitle("Peak Amplitude vs Voltage (Log-Log)", color=fg_color)
-            self.dashboard.plot.setLabel('left', 'Peak Amplitude (mOD)', color=fg_color)
-            self.dashboard.plot.setLabel('bottom', 'Voltage (V)', color=fg_color)
-            self.dashboard.plot.setLogMode(x=True, y=True)
+            if self.dashboard.chk_linear_plot.isChecked():
+                title = (
+                    "Peak Amplitude vs Applied Voltage V_on (Linear)"
+                )
+                self.dashboard.plot.setTitle(title, color=fg_color)
+                self.dashboard.plot.setLabel("left", "Peak Amplitude (mOD)")
+                self.dashboard.plot.setLabel("bottom", "Applied Voltage", units="V")
+                self.dashboard.plot.setLogMode(x=False, y=False)
+            else:
+                title = (
+                    "Peak Amplitude vs Applied Voltage V_on"
+                )
+                self.dashboard.plot.setTitle(title, color=fg_color)
+                self.dashboard.plot.setLabel('left', 'Peak Amplitude (mOD)', color=fg_color)
+                self.dashboard.plot.setLabel('bottom', 'Applied Voltage V_on', units='V', color=fg_color)
+                self.dashboard.plot.setLogMode(x=False, y=False)
             self.dashboard.plot.showGrid(x=True, y=True)
 
             for region in self.dashboard.regions:
@@ -221,6 +249,10 @@ class KAnalysisAppController:
 
     def fit_gaussian(self, x_slice, y_slice):
         return gaussian_fit(x_slice, y_slice)
+
+    def fit_peak(self, x_slice, y_slice):
+        model = self.dashboard.peak_fit_combo.currentData()
+        return fit_peak_profile(x_slice, y_slice, model)
 
     def _handle_plot_click(self, event) -> None:
         self.dashboard.interactions.handle_plot_click(event)
@@ -385,6 +417,13 @@ class KAnalysisAppController:
             self.dashboard.region_curve_filters,
             fit_gaussian_fn=self.fit_gaussian,
             show_studentized_res=self.dashboard.chk_show_cooks.isChecked(),
+            field_divisor=self.dashboard.field_divisor_spin.value(),
+            equal_weights=self.dashboard.btn_equal_weights.isChecked(),
+            pade_fit=self.dashboard.chk_pade_fit.isChecked(),
+            peak_fit_type=self.dashboard.peak_fit_combo.currentData(),
+            linear_plot=self.dashboard.chk_linear_plot.isChecked(),
+            v_off=self.dashboard.v_off_spin.value(),
+            polarity_sign=int(self.dashboard.delta_polarity_combo.currentData()),
         )
 
     def shutdown(self) -> None:

@@ -123,6 +123,7 @@ class DiscoveryDataMapper:
         has_local = local_param is not None
         local_key = local_param["key"] if has_local else None
         key_map = cfg.get("json_key_map", {})
+        series_scan_types = cfg.get("series_scan_types", [])
 
         # 1. Update Parameters
         params = data.setdefault("parameters", {})
@@ -155,6 +156,10 @@ class DiscoveryDataMapper:
                 df[f"{local_key}_scans"].append({
                     "file": rel, "scan_type": st, "notes": notes,
                     local_key: sp.value() if isinstance(sp, QDoubleSpinBox) else 0
+                })
+            elif has_local and st in series_scan_types:
+                df[f"{local_key}_scans"].append({
+                    "file": rel, "scan_type": st, "notes": notes,
                 })
             elif st == "None":
                 df["none_files"].append({"path": rel, "notes": notes})

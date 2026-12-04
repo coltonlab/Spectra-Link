@@ -332,6 +332,7 @@ class AnalysisTab(QWidget):
                 "Absorption": "ABS",
                 "EA Voltage Series": "EA",
                 "Circular Dichroism (CD)": "CD",
+                "CD Series": "CD Series",
                 "Photoluminescence (PL)": "PL"
             }
             tech_name = tech_map.get(full_tech, full_tech)
@@ -373,6 +374,7 @@ class AnalysisTab(QWidget):
                 "Absorption": "ABS",
                 "EA Voltage Series": "EA",
                 "Circular Dichroism (CD)": "CD",
+                "CD Series": "CD Series",
                 "Photoluminescence (PL)": "PL"
             }
             tech_name = tech_map.get(full_tech, "DATA")

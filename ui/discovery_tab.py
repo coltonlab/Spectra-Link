@@ -15,6 +15,7 @@ from ui.theme import get_theme
 from utils.project_manager import ProjectManager
 from utils.app_logger import logger # Import the global logger
 from utils.discovery_data_mapper import DiscoveryDataMapper
+from utils.multi_scan_import import split_repeated_spectra_file
 
 # ──────────────────────────────────────────────────────────────────────────────
 #  Background Save Worker
@@ -465,13 +466,35 @@ class DiscoveryTab(QWidget):
 
         self._last_file_dir = str(Path(files[0]).parent)
 
+        files_to_add = []
+        source_directories = {}
+        failed_files = []
+        for file_path in files:
+            try:
+                split_files = split_repeated_spectra_file(file_path)
+                files_to_add.extend(split_files)
+                for split_file in split_files:
+                    source_directories[split_file] = Path(file_path).parent.name
+            except (OSError, ValueError) as error:
+                logger.exception(f"Could not split selected data file {file_path}: {error}")
+                failed_files.append(Path(file_path).name)
+
+        if failed_files:
+            QMessageBox.warning(
+                self,
+                "Could Not Import Files",
+                "These files could not be split into scan files:\n" + "\n".join(failed_files),
+            )
+        if not files_to_add:
+            return
+
         cfg         = TECHNIQUE_CONFIG[self._current_technique]
         scan_types  = cfg["scan_types"]
         local_param = cfg.get("local_param")
         has_local   = local_param is not None
 
         self.table.blockSignals(True)
-        for fpath in files:
+        for fpath in files_to_add:
             fname = Path(fpath).name
             row   = self.table.rowCount()
             self.table.insertRow(row)
@@ -481,7 +504,7 @@ class DiscoveryTab(QWidget):
                 self.table.setItem(row, col_idx, QTableWidgetItem(""))
 
             # 0: Date
-            date_folder = Path(fpath).parent.name
+            date_folder = source_directories[Path(fpath)]
             item_date = QTableWidgetItem(date_folder)
             item_date.setFlags(item_date.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 0, item_date)
@@ -508,7 +531,11 @@ class DiscoveryTab(QWidget):
             self.table.setCellWidget(row, notes_col, self._make_notes_edit(""))
 
             # Hidden Path
-            self.table.setItem(row, self.table.columnCount()-1, QTableWidgetItem(fpath))
+            self.table.setItem(
+                row,
+                self.table.columnCount() - 1,
+                QTableWidgetItem(str(fpath)),
+            )
 
             self._update_row_color(row, "None")
 
