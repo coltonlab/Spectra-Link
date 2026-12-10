@@ -16,7 +16,7 @@ def EA(voltage_X, trans):
 
 '''Calculate circular dichroism in millidegrees from the AC and DC signals.'''
 def circular_dichrosim(AC, DC):
-    return (-32982 / (np.log(10) * sps.j1(0.587 * np.pi))) * (AC / DC) * np.sqrt(2)
+    return (-32982 / (np.log(10) * sps.j1(0.383 * np.pi))) * (AC / DC) * np.sqrt(2)
 
 
 
