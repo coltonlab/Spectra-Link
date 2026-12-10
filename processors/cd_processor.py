@@ -173,7 +173,7 @@ class CDProcessor(BaseProcessor):
                         plot_x = vx if use_ev else 1240.0 / vx
                         ax.axvline(
                             plot_x,
-                            color="black",
+                            color=line.get("color", "black"),
                             linestyle="--",
                             linewidth=1.0,
                             alpha=0.4,

@@ -5,7 +5,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, pyqtSignal, QPropertyAnimation, QEasingCurve, QRect, QSize, QTimer
 from PyQt6.QtGui import QColor, QFont, QPalette, QIcon
-from config.techniques import TECHNIQUE_CONFIG, ANALYSIS_OPTION_META
+from config.techniques import TECHNIQUE_CONFIG, ANALYSIS_OPTION_META, TRACE_COLORS
 from ui.theme import get_theme
 
 
@@ -416,9 +416,14 @@ class _VerticalLinesWidget(QWidget):
         self.layout.addWidget(self.add_btn)
         
         for item in (initial_data or []):
-            self.add_row(item.get("x", 2.0), item.get("label", ""), item.get("show_legend", True))
+            self.add_row(
+                item.get("x", 2.0),
+                item.get("label", ""),
+                item.get("show_legend", True),
+                item.get("color", "black"),
+            )
 
-    def add_row(self, x=2.0, label="", show_legend=True):
+    def add_row(self, x=2.0, label="", show_legend=True, color="black"):
         row = QWidget()
         l = QHBoxLayout(row)
         l.setContentsMargins(0, 0, 0, 0)
@@ -435,6 +440,13 @@ class _VerticalLinesWidget(QWidget):
         edit.setPlaceholderText("Label")
         edit.setStyleSheet(self._style())
         edit.textChanged.connect(self._emit_changed)
+
+        color_combo = QComboBox()
+        color_combo.addItems(TRACE_COLORS)
+        color_combo.setCurrentText(color if color in TRACE_COLORS else "black")
+        color_combo.setToolTip("Reference line color")
+        color_combo.setStyleSheet(self._style())
+        color_combo.currentTextChanged.connect(self._emit_changed)
         
         chk = QCheckBox()
         chk.setToolTip("Show in legend")
@@ -449,6 +461,7 @@ class _VerticalLinesWidget(QWidget):
         
         l.addWidget(edit, 3)
         l.addWidget(spin, 2)
+        l.addWidget(color_combo, 2)
         l.addWidget(chk, 0)
         l.addWidget(del_btn, 0)
         
@@ -467,9 +480,15 @@ class _VerticalLinesWidget(QWidget):
             if w:
                 spin = w.findChild(QDoubleSpinBox)
                 edit = w.findChild(QLineEdit)
+                color_combo = w.findChild(QComboBox)
                 chk = w.findChild(QCheckBox)
-                if spin and edit and chk:
-                    data.append({"x": spin.value(), "label": edit.text(), "show_legend": chk.isChecked()})
+                if spin and edit and color_combo and chk:
+                    data.append({
+                        "x": spin.value(),
+                        "label": edit.text(),
+                        "show_legend": chk.isChecked(),
+                        "color": color_combo.currentText(),
+                    })
         self.changed.emit(data)
 
     def _style(self):
