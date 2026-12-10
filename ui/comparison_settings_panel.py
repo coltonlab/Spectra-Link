@@ -30,6 +30,7 @@ class ComparisonSettingsPanel(QWidget):
             "hspace": 0.1,                    # Options 2
             "wspace": 0.1,
             "label_outer": True,
+            "show_x_axis_all": False,
             "legend_mode": "Individual",       # Options 3
             "line_width": 1.5,                 # Options 4
             "color_palette": "tab10"
@@ -108,6 +109,10 @@ class ComparisonSettingsPanel(QWidget):
         s2.content_layout.addWidget(QLabel("Vertical Padding:"))
         s2.content_layout.addWidget(self.spin_h)
 
+        self.chk_x_axis_all = QCheckBox("Show X-Axis on All Plots")
+        self.chk_x_axis_all.toggled.connect(lambda v: self._upd("show_x_axis_all", v))
+        s2.content_layout.addWidget(self.chk_x_axis_all)
+
         self.chk_outer = QCheckBox("Clean Outer Labels Only")
         self.chk_outer.setChecked(True)
         self.chk_outer.toggled.connect(lambda v: self._upd("label_outer", v))
@@ -153,6 +158,7 @@ class ComparisonSettingsPanel(QWidget):
         # Update UI widgets without emitting signals immediately
         self.chk_sync_y.setChecked(self.settings.get("sync_y", False))
         self.spin_h.setValue(self.settings.get("hspace", 0.1))
+        self.chk_x_axis_all.setChecked(self.settings.get("show_x_axis_all", False))
         self.chk_outer.setChecked(self.settings.get("label_outer", True))
         self.leg_combo.setCurrentText(self.settings.get("legend_mode", "Individual"))
         self.spin_lw.setValue(self.settings.get("line_width", 1.5))

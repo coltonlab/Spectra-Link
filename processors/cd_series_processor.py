@@ -129,7 +129,7 @@ class CDSeriesProcessor(CDProcessor):
                         x_line = wavelength if use_ev else 1240.0 / wavelength
                         ax.axvline(
                             x_line,
-                            color="black",
+                            color=line.get("color", "black"),
                             linestyle="--",
                             linewidth=1.0,
                             alpha=0.4,

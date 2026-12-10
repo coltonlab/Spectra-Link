@@ -549,9 +549,19 @@ class ComparisonTab(QWidget):
                     except Exception:
                         logger.exception(f"ComparisonTab: Error rendering experiment from path: {path}")
 
+                x_label = ax.get_xlabel()
+                if not x_label and ax2 is not None:
+                    x_label = ax2.get_xlabel()
+
                 # Option 2: Clean outer look
                 if gs["label_outer"]:
                     ax.label_outer()
+
+                if gs.get("show_x_axis_all", False):
+                    if x_label:
+                        ax.set_xlabel(x_label)
+                    ax.tick_params(axis="x", labelbottom=True)
+                    ax.xaxis.label.set_visible(True)
 
         # Option 3: Global Legend Logic
         if gs["legend_mode"] == "Global Figure Legend":
