@@ -204,8 +204,14 @@ class EATempProcessor(BaseProcessor):
                     vx = line.get("x")
                     if vx and vx > 0:
                         plot_x = vx if use_ev else 1240.0 / vx
-                        ax.axvline(plot_x, color='black', linestyle='--', linewidth=1.0, alpha=0.4, 
-                                   label=line.get("label", ""))
+                        ax.axvline(
+                            plot_x,
+                            color=line.get("color", "black"),
+                            linestyle='--',
+                            linewidth=1.0,
+                            alpha=0.4,
+                            label=line.get("label", ""),
+                        )
 
             # Secondary axis for absorption overlay
             ax_abs = None
