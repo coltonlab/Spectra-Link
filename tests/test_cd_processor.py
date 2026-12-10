@@ -13,9 +13,10 @@ import processors.public.colton_math_functions as cmf
 def test_cd_scan_types_and_factory_use_cd_processor():
     config = TECHNIQUE_CONFIG["Circular Dichroism (CD)"]
 
-    assert config["scan_types"] == ["Trans", "CD", "None"]
+    assert config["scan_types"] == ["Trans", "CD", "Blank", "None"]
     assert config["json_key_map"]["Trans"] == "trans_file"
     assert config["json_key_map"]["CD"] == "cd_file"
+    assert config["json_key_map"]["Blank"] == "blank_file"
     assert config["local_param"] is None
     assert isinstance(get_processor("Circular Dichroism (CD)", SimpleNamespace()), CDProcessor)
 
@@ -47,6 +48,55 @@ def test_cd_processor_uses_transmittance_and_phased_cd_with_wavelength_alignment
     assert calls[1][1][0] == "X (V) Phased"
     np.testing.assert_array_equal(traces[0]["wavelengths"], cd_wavelengths)
     np.testing.assert_allclose(traces[0]["cd"], expected)
+
+
+def test_cd_processor_calculates_gcd_from_blank_absorbance():
+    processor = CDProcessor.__new__(CDProcessor)
+    processor.data_path = None
+    trans_wavelengths = np.array([400.0, 600.0])
+    cd_wavelengths = np.array([400.0, 500.0])
+
+    def load_raw_data(path, priority=None):
+        if path == "trans.csv":
+            return trans_wavelengths, np.array([2.0, 6.0])
+        if path == "blank.csv":
+            return trans_wavelengths, np.array([4.0, 8.0])
+        return cd_wavelengths, np.array([0.2, 0.4])
+
+    processor.load_raw_data = load_raw_data
+    traces = processor._load_traces(
+        {
+            "data_files": {
+                "trans_file": "trans.csv",
+                "cd_file": "cd.csv",
+                "blank_file": "blank.csv",
+            }
+        },
+        settings={"show_gcd": True},
+    )
+
+    cd = cmf.circular_dichrosim(np.array([0.2, 0.4]), np.array([2.0, 4.0]))
+    absorbance = -np.log10(np.array([2.0 / 4.0, 4.0 / 6.0]))
+    np.testing.assert_allclose(traces[0]["cd"], cd / absorbance)
+
+
+def test_cd_processor_requires_blank_when_gcd_is_enabled():
+    processor = CDProcessor.__new__(CDProcessor)
+    processor.data_path = None
+    processor.load_raw_data = lambda path, priority=None: {
+        "trans.csv": (np.array([400.0]), np.array([2.0])),
+        "cd.csv": (np.array([400.0]), np.array([0.2])),
+    }.get(path, (None, None))
+
+    assert processor._load_traces(
+        {
+            "data_files": {
+                "trans_file": "trans.csv",
+                "cd_file": "cd.csv",
+            }
+        },
+        settings={"show_gcd": True},
+    ) == []
 
 
 def test_cd_formula_matches_existing_calibration():

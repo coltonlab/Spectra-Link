@@ -185,10 +185,11 @@ TECHNIQUE_CONFIG = {
     "Circular Dichroism (CD)": {
         "badge_color":      "#1a4a2a",
         "badge_text_color": "#7ee3a8",
-        "scan_types": ["Trans", "CD", "None"],
+        "scan_types": ["Trans", "CD", "Blank", "None"],
         "json_key_map": {
             "Trans": "trans_file",
             "CD":    "cd_file",
+            "Blank": "blank_file",
             "None":  "none_files",
         },
         "global_params": [
@@ -225,6 +226,7 @@ TECHNIQUE_CONFIG = {
             "min_wavelength",
             "max_wavelength",
             "normalize_to_peak",
+            "show_gcd",
             "show_legend",
             "legend_label",
         ],
@@ -234,10 +236,11 @@ TECHNIQUE_CONFIG = {
     "CD Series": {
         "badge_color":      "#1a4a2a",
         "badge_text_color": "#7ee3a8",
-        "scan_types": ["Trans", "CD", "None"],
+        "scan_types": ["Trans", "CD", "Blank", "None"],
         "json_key_map": {
             "Trans": "trans_file",
             "CD":    "cd_file",
+            "Blank": "blank_file",
             "None":  "none_files",
         },
         "global_params": [
@@ -268,6 +271,7 @@ TECHNIQUE_CONFIG = {
             "smooth_poly",
             "convert_to_ev",
             "normalize_to_peak",
+            "show_gcd",
             "min_wavelength",
             "max_wavelength",
             "show_colorbar",
@@ -480,6 +484,11 @@ ANALYSIS_OPTION_META: dict[str, dict] = {
     "normalize_to_peak": {
         "label":   "Normalize to Peak",
         "tooltip": "Scale each trace so its absolute maximum equals 1",
+        "category": "Preprocessing",
+    },
+    "show_gcd": {
+        "label":   "Show gCD",
+        "tooltip": "Plot circular dichroism divided by absorbance; requires a Blank scan",
         "category": "Preprocessing",
     },
     "offset_traces": {

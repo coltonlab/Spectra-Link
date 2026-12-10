@@ -17,6 +17,16 @@ class CDSeriesProcessor(CDProcessor):
             logger.warning("CD Series has no temperature scans.")
             return []
 
+        wl_blank = blank_dc = None
+        if settings.get("show_gcd"):
+            wl_blank, blank_dc = self.load_raw_data(
+                data_files.get("blank_file"),
+                priority=["R (V)", "X (V) Phased", "X (V)"],
+            )
+            if wl_blank is None or blank_dc is None:
+                logger.warning("gCD processing requires a readable Blank input file.")
+                return []
+
         groups = {}
         for entry in scan_list:
             try:
@@ -72,6 +82,15 @@ class CDSeriesProcessor(CDProcessor):
             cd_values = self._calculate_circular_dichroism(
                 wl_cd, cd_ac, wl_trans, trans_dc
             )
+            if settings.get("show_gcd"):
+                cd_values = self._calculate_gcd(
+                    wl_cd,
+                    cd_values,
+                    wl_trans,
+                    trans_dc,
+                    wl_blank,
+                    blank_dc,
+                )
             label = base_label
             if label and len(groups) > 1:
                 label = f"{label} ({temperature:g} K)"
@@ -177,12 +196,13 @@ class CDSeriesProcessor(CDProcessor):
                 "Photon Energy (eV)" if use_ev else "Wavelength (nm)",
                 labelpad=8,
             )
-            ax.set_ylabel(
-                "Normalized Circular Dichroism (a.u.)"
-                if settings.get("normalize_to_peak")
-                else "Circular Dichroism (mdeg)",
-                labelpad=8,
-            )
+            if settings.get("show_gcd"):
+                y_label = "gCD"
+            elif settings.get("normalize_to_peak"):
+                y_label = "Normalized Circular Dichroism (a.u.)"
+            else:
+                y_label = "Circular Dichroism (mdeg)"
+            ax.set_ylabel(y_label, labelpad=8)
             if kwargs.get("show_legend", settings.get("show_legend")):
                 ax.legend(frameon=False, loc="upper right", fontsize=8)
             for spine in ax.spines.values():
@@ -201,11 +221,12 @@ class CDSeriesProcessor(CDProcessor):
                 return False
 
             x_label = "Energy (eV)" if settings.get("convert_to_ev") else "Wavelength (nm)"
-            y_label = (
-                "Normalized Circular Dichroism (a.u.)"
-                if settings.get("normalize_to_peak")
-                else "Circular Dichroism (mdeg)"
-            )
+            if settings.get("show_gcd"):
+                y_label = "gCD"
+            elif settings.get("normalize_to_peak"):
+                y_label = "Normalized Circular Dichroism (a.u.)"
+            else:
+                y_label = "Circular Dichroism (mdeg)"
             processed = [
                 (
                     trace,
