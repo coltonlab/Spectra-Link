@@ -12,7 +12,8 @@ import processors.public.colton_math_functions as cmf
 def test_cd_series_config_and_factory():
     config = TECHNIQUE_CONFIG["CD Series"]
 
-    assert config["scan_types"] == ["Trans", "CD", "None"]
+    assert config["scan_types"] == ["Trans", "CD", "Blank", "None"]
+    assert config["json_key_map"]["Blank"] == "blank_file"
     assert config["local_param"]["key"] == "temperature"
     assert config["local_param"]["active_scan_types"] == ["Trans", "CD"]
     assert isinstance(get_processor("CD Series", SimpleNamespace()), CDSeriesProcessor)
@@ -52,6 +53,38 @@ def test_cd_series_pairs_trans_dc_and_cd_ac_by_temperature():
     for trace in traces:
         np.testing.assert_array_equal(trace["wavelengths"], cd_wavelengths)
         np.testing.assert_allclose(trace["cd"], expected)
+
+
+def test_cd_series_calculates_gcd_using_shared_blank():
+    processor = CDSeriesProcessor.__new__(CDSeriesProcessor)
+    trans_wavelengths = np.array([400.0, 600.0])
+    cd_wavelengths = np.array([400.0, 500.0])
+
+    def load_raw_data(path, priority=None):
+        if path == "blank.csv":
+            return trans_wavelengths, np.array([4.0, 8.0])
+        if path.startswith("trans"):
+            return trans_wavelengths, np.array([2.0, 6.0])
+        return cd_wavelengths, np.array([0.2, 0.4])
+
+    processor.load_raw_data = load_raw_data
+    traces = processor._load_traces(
+        {
+            "data_files": {
+                "blank_file": "blank.csv",
+                "temperature_scans": [
+                    {"file": "trans-200", "scan_type": "Trans", "temperature": 200},
+                    {"file": "cd-200", "scan_type": "CD", "temperature": 200},
+                ],
+            }
+        },
+        settings={"show_gcd": True},
+    )
+
+    cd = cmf.circular_dichrosim(np.array([0.2, 0.4]), np.array([2.0, 4.0]))
+    absorbance = -np.log10(np.array([2.0 / 4.0, 4.0 / 6.0]))
+    assert len(traces) == 1
+    np.testing.assert_allclose(traces[0]["cd"], cd / absorbance)
 
 
 def test_cd_series_draws_each_temperature_trace():

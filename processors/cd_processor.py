@@ -52,6 +52,23 @@ class CDProcessor(BaseProcessor):
         cd_values = self._calculate_circular_dichroism(
             wl_cd, cd_ac, wl_trans, trans_dc
         )
+        if settings.get("show_gcd"):
+            wl_blank, blank_dc = self.load_raw_data(
+                data_files.get("blank_file"),
+                priority=trans_priority,
+            )
+            if wl_blank is None or blank_dc is None:
+                logger.warning("gCD processing requires a readable Blank input file.")
+                return []
+            cd_values = self._calculate_gcd(
+                wl_cd,
+                cd_values,
+                wl_trans,
+                trans_dc,
+                wl_blank,
+                blank_dc,
+            )
+
         return [{
             "wavelengths": wl_cd,
             "cd": cd_values,
@@ -65,6 +82,20 @@ class CDProcessor(BaseProcessor):
 
         trans_dc_interp = np.interp(wl_cd, wl_trans, trans_dc)
         return cmf.circular_dichrosim(cd_ac, trans_dc_interp)
+
+    def _calculate_gcd(self, wl_cd, cd_values, wl_trans, trans_dc, wl_blank, blank_dc):
+        """Normalize the calculated CD trace by sample absorbance."""
+        trans_interp = np.interp(wl_cd, wl_trans, trans_dc)
+        blank_interp = np.interp(wl_cd, wl_blank, blank_dc)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ratio = np.abs(trans_interp) / np.abs(blank_interp)
+            absorbance = -np.log10(np.where(ratio > 0, ratio, 1e-9))
+            return np.divide(
+                cd_values,
+                absorbance,
+                out=np.full_like(cd_values, np.nan, dtype=float),
+                where=np.isfinite(absorbance) & (absorbance != 0),
+            )
 
     def _process_trace(
         self,
@@ -176,7 +207,9 @@ class CDProcessor(BaseProcessor):
             else:
                 ax.set_xlabel("Wavelength (nm)", labelpad=8)
 
-            if settings.get("normalize_to_peak"):
+            if settings.get("show_gcd"):
+                ax.set_ylabel("gCD", labelpad=8)
+            elif settings.get("normalize_to_peak"):
                 ax.set_ylabel("Normalized Circular Dichroism (a.u.)", labelpad=8)
             else:
                 ax.set_ylabel("Circular Dichroism (mdeg)", labelpad=8)
@@ -214,7 +247,9 @@ class CDProcessor(BaseProcessor):
                 )
                 x_label = "Energy (eV)" if settings.get("convert_to_ev") else "Wavelength (nm)"
                 y_label = "Circular Dichroism (mdeg)"
-                if settings.get("normalize_to_peak"):
+                if settings.get("show_gcd"):
+                    y_label = "gCD"
+                elif settings.get("normalize_to_peak"):
                     y_label = "Normalized Circular Dichroism (a.u.)"
 
                 if x_label not in export_dict:
