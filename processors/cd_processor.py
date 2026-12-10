@@ -92,7 +92,7 @@ class CDProcessor(BaseProcessor):
             absorbance = -np.log10(np.where(ratio > 0, ratio, 1e-9))
             return np.divide(
                 cd_values,
-                absorbance,
+                32980 * absorbance,
                 out=np.full_like(cd_values, np.nan, dtype=float),
                 where=np.isfinite(absorbance) & (absorbance != 0),
             )
