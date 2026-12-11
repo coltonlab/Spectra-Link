@@ -14,6 +14,7 @@ def test_cd_series_config_and_factory():
 
     assert config["scan_types"] == ["Trans", "CD", "Blank", "None"]
     assert config["json_key_map"]["Blank"] == "blank_file"
+    assert "flip_sign" in config["analysis_options"]
     assert config["local_param"]["key"] == "temperature"
     assert config["local_param"]["active_scan_types"] == ["Trans", "CD"]
     assert isinstance(get_processor("CD Series", SimpleNamespace()), CDSeriesProcessor)

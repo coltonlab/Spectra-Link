@@ -19,6 +19,7 @@ def test_cd_scan_types_and_factory_use_cd_processor():
     assert config["json_key_map"]["Blank"] == "blank_file"
     assert config["local_param"] is None
     assert isinstance(get_processor("Circular Dichroism (CD)", SimpleNamespace()), CDProcessor)
+    assert "flip_sign" in config["analysis_options"]
 
 
 def test_cd_processor_uses_transmittance_and_phased_cd_with_wavelength_alignment():
@@ -156,3 +157,18 @@ def test_cd_trace_processing_matches_abs_analysis_options():
 
     np.testing.assert_array_equal(cd_x, abs_x)
     np.testing.assert_array_equal(cd_y, abs_y)
+
+
+def test_cd_trace_processing_flips_sign_when_enabled():
+    wavelengths = np.array([400.0, 500.0, 600.0])
+    values = np.array([1.0, -2.0, 3.0])
+
+    _, flipped = CDProcessor.__new__(CDProcessor)._process_trace(
+        wavelengths, values, {"flip_sign": True}, 0
+    )
+    _, unchanged = CDProcessor.__new__(CDProcessor)._process_trace(
+        wavelengths, values, {}, 0
+    )
+
+    np.testing.assert_array_equal(flipped, -values)
+    np.testing.assert_array_equal(unchanged, values)
