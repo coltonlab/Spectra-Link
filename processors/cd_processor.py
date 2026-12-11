@@ -124,6 +124,9 @@ class CDProcessor(BaseProcessor):
         if len(x) == 0:
             return x, y
 
+        if settings.get("flip_sign"):
+            y = -y
+
         if settings.get("normalize_to_peak"):
             peak = np.max(np.abs(y))
             if peak > 0:
