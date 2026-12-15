@@ -4,6 +4,7 @@ from pathlib import Path
 import json
 from utils.project_manager import ProjectManager
 from processors.public.read_colton_files import read_data_simple
+from utils.multi_scan_import import raw_file_exists
 from utils.app_logger import logger # Import the global logger
 
 class BaseProcessor:
@@ -13,6 +14,9 @@ class BaseProcessor:
         self.parent_window = parent_window
         self.data_path = Path(data_path) if data_path else None
         self._raw_traces = None  # Cache for calculated physics traces
+        # Analysis settings to use instead of the experiment's own (e.g. the
+        # copy stored in a Comparison basket). Never written back to the file.
+        self.settings_override: dict | None = None
         self.apply_publication_style()
 
     def apply_publication_style(self):
@@ -41,16 +45,27 @@ class BaseProcessor:
         })
 
     def get_json_data(self, path=None):
-        """Helper to get experiment JSON data either from a path or current session."""
+        """Helper to get experiment JSON data either from a path or current session.
+
+        If ``settings_override`` is set, the returned dict is a shallow copy
+        whose ``analysis_settings`` is the override; the session data and the
+        file are left untouched.
+        """
         target_path = path or self.data_path
         if target_path:
             try:
                 with open(target_path, 'r') as f:
-                    return json.load(f)
+                    data = json.load(f)
             except Exception as e:
                 logger.exception(f"BaseProcessor: Error loading JSON from {target_path}")
                 return {}
-        return ProjectManager.Session.get_data()
+        else:
+            data = ProjectManager.Session.get_data()
+
+        if self.settings_override is not None and data:
+            data = dict(data)
+            data["analysis_settings"] = self.settings_override
+        return data
 
     def get_settings(self, json_data=None) -> dict:
         """Get analysis settings from provided JSON data or fallback to session."""
@@ -70,7 +85,7 @@ class BaseProcessor:
             return None, None
         
         full_path = Path(self.parent_window.base_dir) / Path(rel_path)
-        if not full_path.exists():
+        if not raw_file_exists(full_path):  # plain file or '<file>|scan<N>'
             logger.warning(f"Data file not found: {full_path}")
             return None, None
 

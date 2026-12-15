@@ -173,7 +173,14 @@ def _compute_weighted_studentized_residuals(voltages, amplitudes, equal_weights=
     y = np.log10(amplitudes)
     n = len(x)
     p = 2  # Number of parameters (slope and intercept)
-    
+    if np.ptp(x) == 0:
+        # Every voltage/field is the same, so the slope k is undefined
+        # (X^T W X is singular). Fail loudly instead of returning NaN.
+        raise ValueError(
+            "Power-law fit is undefined: the voltages/fields do not span a range "
+            "(X^T W X is singular)."
+        )
+
     # 2. Use unit weights on request; otherwise weight by squared amplitudes.
     weights = np.ones_like(amplitudes) if equal_weights else amplitudes ** 2
     
@@ -189,36 +196,38 @@ def _compute_weighted_studentized_residuals(voltages, amplitudes, equal_weights=
     try:
         # Covariance matrix calculation: (X^T * W * X)^-1
         xt_w_x_inv = np.linalg.inv(np.dot(np.dot(X.T, W), X))
-        
-        # Calculate Weighted Mean Squared Error (MSE)
-        weighted_rss = np.sum(weights * (raw_residuals ** 2))
-        mse_weighted = weighted_rss / (n - p)
-        
-        # Parameter variances are the diagonal of (MSE * Covariance Matrix)
-        param_cov = mse_weighted * xt_w_x_inv
-        intercept_err = np.sqrt(param_cov[0, 0])
-        slope_err = np.sqrt(param_cov[1, 1])  # Standard error of the slope (k)
-        
-        # Leverage extraction for studentized residuals
-        hat_matrix = np.dot(np.dot(np.dot(X, xt_w_x_inv), X.T), W)
-        leverage = np.diag(hat_matrix)
-        
-    except np.linalg.LinAlgError:
-        # Fallback if matrix math becomes unstable with small datasets
-        x_mean = np.mean(x)
-        leverage = (1 / n) + ((x - x_mean) ** 2) / np.sum((x - x_mean) ** 2)
-        # Standard unweighted slope error calculation fallback
-        rss = np.sum(raw_residuals ** 2)
-        mse = rss / (n - p)
-        slope_err = np.sqrt(mse / np.sum((x - x_mean) ** 2))
+    except np.linalg.LinAlgError as exc:
+        # X^T W X is singular only when every log10(voltage) is the same,
+        # in which case the slope k is undefined. Fail loudly.
+        raise ValueError(
+            "Power-law fit is undefined: the voltages/fields do not span a range "
+            "(X^T W X is singular)."
+        ) from exc
 
-    # 5. Compute Weighted Studentized Residuals
+    # Calculate Weighted Mean Squared Error (MSE)
+    weighted_rss = np.sum(weights * (raw_residuals ** 2))
+    mse_weighted = weighted_rss / (n - p)
+
+    # Parameter variances are the diagonal of (MSE * Covariance Matrix)
+    param_cov = mse_weighted * xt_w_x_inv
+    slope_err = np.sqrt(param_cov[1, 1])  # Standard error of the slope (k)
+
+    # Leverage extraction for studentized residuals
+    hat_matrix = np.dot(np.dot(np.dot(X, xt_w_x_inv), X.T), W)
+    leverage = np.diag(hat_matrix)
+
+    # 5. Compute Weighted (internally) Studentized Residuals
     denom = np.sqrt(mse_weighted * (1.0 - leverage) / weights)
     denom = np.where(denom == 0, 1e-10, denom)
     studentized_res = raw_residuals / denom
-    
+
+    # 6. Cook's distance: D_i = r_i^2 / p * h_i / (1 - h_i), with r_i the
+    #    internally studentized residual and h_i the (weighted) leverage.
+    one_minus_h = np.where(1.0 - leverage == 0, 1e-10, 1.0 - leverage)
+    cooks_distance = (studentized_res ** 2 / p) * (leverage / one_minus_h)
+
     # Returns EVERYTHING you need for your UI text and plots
-    return studentized_res, slope, intercept, slope_err
+    return studentized_res, slope, intercept, slope_err, cooks_distance
 
 def fit_power_law(voltages, amplitudes, p0=None, equal_weights=False):
     voltages = np.asarray(voltages, dtype=float)
@@ -235,24 +244,19 @@ def fit_power_law(voltages, amplitudes, p0=None, equal_weights=False):
         a_guess = max(amplitudes) / max(voltages) ** 2
         p0 = [a_guess, 1.0]
 
-    try:
-        studentized_res, slope, intercept, slope_err = _compute_weighted_studentized_residuals(
+    # Errors propagate to the caller (no silent NaN result); callers such as
+    # k_analysis_analysis already catch and report fit failures.
+    studentized_res, slope, intercept, slope_err, cooks_distance = (
+        _compute_weighted_studentized_residuals(
             voltages, amplitudes, equal_weights=equal_weights
         )
-        return {
-            "a": float(10**intercept),
-            "k": float(slope),
-            "k_error": float(slope_err),
-            "fitted_amplitudes": 10**(intercept + slope * np.log10(voltages)),
-            "studentized_res": studentized_res,
-            "covariance": None,
-        }
-    except Exception:
-        return {
-            "a": np.nan,
-            "k": np.nan,
-            "k_error": np.nan,
-            "fitted_amplitudes": np.array([]),
-            "studentized_res": np.array([]),
-            "covariance": None,
-        }
+    )
+    return {
+        "a": float(10**intercept),
+        "k": float(slope),
+        "k_error": float(slope_err),
+        "fitted_amplitudes": 10**(intercept + slope * np.log10(voltages)),
+        "studentized_res": studentized_res,
+        "cooks_distance": cooks_distance,
+        "covariance": None,
+    }

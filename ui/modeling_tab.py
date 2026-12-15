@@ -119,6 +119,18 @@ class ModelingTab(QWidget):
                 f"The saved fit from '{source_name}' has been applied to the current model.",
             )
 
+    def flush_pending_save(self):
+        """Write a dashboard's debounced parameter save now.
+
+        Dashboards save fit parameters on a 1 s timer; the dashboard is deleted
+        when the experiment changes, which would silently drop that save.
+        """
+        dash = self._current_dashboard
+        timer = getattr(dash, "save_timer", None) if dash is not None else None
+        if timer is not None and timer.isActive():
+            timer.stop()
+            dash.save_parameters_to_session()
+
     def refresh_from_session(self):
         """
         Called when the session changes. Rebuilds the data context and refreshes the active dashboard.

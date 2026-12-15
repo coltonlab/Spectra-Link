@@ -15,30 +15,31 @@ from ui.theme import get_theme
 from utils.project_manager import ProjectManager
 from utils.app_logger import logger # Import the global logger
 from utils.discovery_data_mapper import DiscoveryDataMapper
-from utils.multi_scan_import import split_repeated_spectra_file
+from utils.multi_scan_import import display_name, is_scan_ref, raw_file_exists, split_repeated_spectra_file
 
 # ──────────────────────────────────────────────────────────────────────────────
 #  Background Save Worker
 # ──────────────────────────────────────────────────────────────────────────────
 class SaveSignals(QObject):
-    finished = pyqtSignal(bool)
+    finished = pyqtSignal(bool, str)  # success, path that was saved
 
 class SaveWorker(QRunnable):
     """Task to write JSON data to disk in a background thread."""
-    def __init__(self, path, data):
+    def __init__(self, path, data, seq=None):
         super().__init__()
         self.path = path
         self.data = data
+        self.seq = seq  # snapshot order; an older snapshot never overwrites a newer one
         self.signals = SaveSignals()
 
     @pyqtSlot()
     def run(self):
         try:
-            success = ProjectManager.write_json(self.path, self.data)
-            self.signals.finished.emit(success)
+            success = ProjectManager.write_json(self.path, self.data, seq=self.seq)
+            self.signals.finished.emit(success, str(self.path))
         except Exception as e:
             logger.error(f"Background save failed for {self.path}: {e}")
-            self.signals.finished.emit(False)
+            self.signals.finished.emit(False, str(self.path))
 
 # ──────────────────────────────────────────────────────────────────────────────
 #  Discovery / Selection tab
@@ -50,6 +51,7 @@ class DiscoveryTab(QWidget):
         self._current_technique = None
         self._current_json_path = None
         self._autosave_pending  = False
+        self._loading           = False  # True while the UI is filled from JSON
         self._last_file_dir     = None 
         self._param_widgets: dict = {} 
         self._raw_data_windows = []  # Track open windows to prevent garbage collection
@@ -409,6 +411,16 @@ class DiscoveryTab(QWidget):
     def refresh_target_label(self):
         """Called by main window whenever sidebar selection changes.
         Reloads the table from the JSON of the selected experiment."""
+        # Filling widgets from the JSON fires their change signals; suppress
+        # autosave so that opening an experiment never rewrites its file.
+        self._loading = True
+        try:
+            self._refresh_target_label()
+        finally:
+            self._loading = False
+            self._autosave_timer.stop()
+
+    def _refresh_target_label(self):
         pw = self.parent_window
         json_path = ProjectManager.Session.get_path()
 
@@ -473,8 +485,10 @@ class DiscoveryTab(QWidget):
             try:
                 split_files = split_repeated_spectra_file(file_path)
                 files_to_add.extend(split_files)
+                # Multi-scan files come back as '<file>|scan<N>' references;
+                # nothing is written next to the raw data.
                 for split_file in split_files:
-                    source_directories[split_file] = Path(file_path).parent.name
+                    source_directories[str(split_file)] = Path(file_path).parent.name
             except (OSError, ValueError) as error:
                 logger.exception(f"Could not split selected data file {file_path}: {error}")
                 failed_files.append(Path(file_path).name)
@@ -483,7 +497,7 @@ class DiscoveryTab(QWidget):
             QMessageBox.warning(
                 self,
                 "Could Not Import Files",
-                "These files could not be split into scan files:\n" + "\n".join(failed_files),
+                "These files could not be read as scan files:\n" + "\n".join(failed_files),
             )
         if not files_to_add:
             return
@@ -495,7 +509,7 @@ class DiscoveryTab(QWidget):
 
         self.table.blockSignals(True)
         for fpath in files_to_add:
-            fname = Path(fpath).name
+            fname = Path(fpath).name if not is_scan_ref(fpath) else display_name(fpath)
             row   = self.table.rowCount()
             self.table.insertRow(row)
 
@@ -504,7 +518,7 @@ class DiscoveryTab(QWidget):
                 self.table.setItem(row, col_idx, QTableWidgetItem(""))
 
             # 0: Date
-            date_folder = source_directories[Path(fpath)]
+            date_folder = source_directories[str(fpath)]
             item_date = QTableWidgetItem(date_folder)
             item_date.setFlags(item_date.flags() & ~Qt.ItemFlag.ItemIsEditable)
             self.table.setItem(row, 0, item_date)
@@ -556,10 +570,23 @@ class DiscoveryTab(QWidget):
             }}
             QComboBox::drop-down {{ border: none; }}
         """)
+        # Resolve the row when the signal fires, not when the combo is made:
+        # after rows are removed above it, the creation-time index is stale.
+        # Before the combo is placed in the table (during load), fall back to
+        # the row it is about to occupy.
         combo.currentTextChanged.connect(
-            lambda text, r=row: self._on_scan_type_changed(r, text)
+            lambda text, c=combo, r=row: self._on_scan_type_changed(
+                self._row_of_cell_widget(c, 2, default=r), text
+            )
         )
         return combo
+
+    def _row_of_cell_widget(self, widget, col, default=-1):
+        """Return the table row whose cell widget in ``col`` is ``widget``."""
+        for r in range(self.table.rowCount()):
+            if self.table.cellWidget(r, col) is widget:
+                return r
+        return default
 
     def _make_local_spin(self, local_param: dict, value=0):
         """Create a QDoubleSpinBox for the table's local-param column."""
@@ -670,7 +697,7 @@ class DiscoveryTab(QWidget):
             return
 
         file_path = path_item.text()
-        if not Path(file_path).exists():
+        if not raw_file_exists(file_path):  # plain file or '<file>|scan<N>'
             return
 
         menu = QMenu(self)
@@ -738,39 +765,68 @@ class DiscoveryTab(QWidget):
     # ------------------------------------------------------------------ AUTOSAVE
     def _schedule_autosave(self, *_):
         """Reset the debounce timer on any change."""
-        if not self._current_json_path:
+        if not self._current_json_path or self._loading:
             return
         T = get_theme(self.parent_window.dark_mode)
         self.lbl_save_status.setText("Unsaved changes…")
         self.lbl_save_status.setStyleSheet(f"color: {T.save_pending_fg}; font-size: 10px; font-style: italic;")
         self._autosave_timer.start()
 
-    def _write_json(self):
-        """Actually write the JSON — called by the debounce timer."""
+    def _write_json(self, background: bool = True):
+        """Actually write the JSON — called by the debounce timer.
+
+        ``background=False`` writes on the calling thread (used when flushing
+        before an experiment switch or app close).
+        """
         if not self._current_json_path or not self._current_technique:
+            return
+        if ProjectManager.Session.get_path() != self._current_json_path:
+            # The session moved on without this tab being refreshed; never
+            # write this table into another experiment's file.
+            logger.warning("DiscoveryTab: session path changed; pending table edits were not saved.")
+            return
+        if not ProjectManager.Session.can_save():
+            self._on_save_finished(False, str(self._current_json_path))
             return
 
         DiscoveryDataMapper.sync_ui_to_session(self)
-        
-        # Get a copy of the data to ensure thread safety
-        import copy
-        data_snapshot = copy.deepcopy(ProjectManager.Session.get_data())
+
+        # Deep copy + sequence number, taken now on the GUI thread
+        path, data_snapshot, seq = ProjectManager.Session.snapshot()
+
+        if not background:
+            ok = ProjectManager.write_json(path, data_snapshot, seq=seq)
+            self._on_save_finished(ok, str(path))
+            return
 
         # Offload the disk I/O to the global thread pool
-        worker = SaveWorker(self._current_json_path, data_snapshot)
+        worker = SaveWorker(path, data_snapshot, seq)
         worker.signals.finished.connect(self._on_save_finished)
         QThreadPool.globalInstance().start(worker)
 
         # Update UI to "Saving..."
         self.lbl_save_status.setText("Saving…")
 
-    def _on_save_finished(self, success: bool):
+    def has_pending_save(self) -> bool:
+        return self._autosave_timer.isActive()
+
+    def flush_pending_save(self):
+        """Write debounced edits now (before switching experiment, tab, or closing)."""
+        if self._autosave_timer.isActive():
+            self._autosave_timer.stop()
+            self._write_json(background=False)
+
+    def discard_pending_save(self):
+        """Drop debounced edits (the experiment is being deleted)."""
+        self._autosave_timer.stop()
+
+    def _on_save_finished(self, success: bool, saved_path: str = ""):
         """Update the UI based on the result of the background save."""
         T = get_theme(self.parent_window.dark_mode)
         if success:
             self.lbl_save_status.setText("✓  Saved")
             self.lbl_save_status.setStyleSheet(f"color: {T.save_success_fg}; font-size: 10px; font-style: italic;")
-            self.parent_window.experimentDataChanged.emit(str(self._current_json_path))
+            self.parent_window.experimentDataChanged.emit(saved_path or str(self._current_json_path))
         else:
             self.lbl_save_status.setText("Save failed! (Network error)")
             self.lbl_save_status.setStyleSheet(f"color: {T.save_error_fg}; font-size: 10px; font-weight: bold;")

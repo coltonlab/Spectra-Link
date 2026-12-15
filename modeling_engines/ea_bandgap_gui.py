@@ -52,7 +52,7 @@ class EAFitCanvas(FigureCanvas):
         ])
 
         all_fields = sorted(ea_dict.keys())
-        colors = cm.get_cmap('plasma')(np.linspace(0.15, 0.85, len(all_fields)))
+        colors = matplotlib.colormaps['plasma'](np.linspace(0.15, 0.85, len(all_fields)))
 
         for idx, F_kv in enumerate(all_fields):
             # Skip field if untoggled

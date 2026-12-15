@@ -4,6 +4,12 @@ import pyqtgraph as pg
 from PyQt6.QtWidgets import QWidget, QVBoxLayout, QHBoxLayout, QLabel, QApplication, QMainWindow, QSplitter
 from PyQt6.QtCore import Qt
 
+try:
+    from utils.app_logger import logger
+except (ImportError, ModuleNotFoundError):
+    import logging
+    logger = logging.getLogger("SpectraLink")
+
 # Ensure we can import the base class regardless of how the script is run
 try:
     from modeling_engines.base_modeling_dashboard import BaseModelingDashboard

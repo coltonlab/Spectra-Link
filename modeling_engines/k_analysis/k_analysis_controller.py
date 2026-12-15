@@ -112,8 +112,9 @@ class KAnalysisAppController:
                 if len(saved_range) == 2:
                     self._create_and_add_region(saved_range[0], saved_range[1])
         finally:
+            # Loading only restores the saved ranges; it does not write the
+            # experiment file (no save here).
             self.dashboard._is_loading = False
-            self._save_ranges_to_session()
 
     def update_view(self) -> None:
         if not self.dashboard.traces:

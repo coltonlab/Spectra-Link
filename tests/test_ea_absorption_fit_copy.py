@@ -162,7 +162,8 @@ def test_derivative_ea_curve_stays_on_same_axes_as_fit():
     dashboard.update_plots()
 
     assert dashboard.ax2 is None
-    assert any(line.get_label() == "EA Data" for line in dashboard.canvas.axes.get_lines())
+    # The label now names the selected voltage, e.g. "EA Data (100 V)".
+    assert any(line.get_label().startswith("EA Data") for line in dashboard.canvas.axes.get_lines())
     assert any(line.get_label() == "Section-Weighted Derivative" for line in dashboard.canvas.axes.get_lines())
 
 

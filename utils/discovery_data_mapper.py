@@ -5,6 +5,7 @@ from PyQt6.QtCore import Qt
 from config.techniques import TECHNIQUE_CONFIG
 from ui.theme import get_theme
 from utils.project_manager import ProjectManager
+from utils.multi_scan_import import display_name, raw_file_exists
 
 class DiscoveryDataMapper:
     """
@@ -85,9 +86,9 @@ class DiscoveryDataMapper:
             tab.table.setItem(row, 0, date_item)
 
             # Filename
-            f_item = QTableWidgetItem(Path(rel_path).stem)
+            f_item = QTableWidgetItem(display_name(rel_path))
             f_item.setFlags(f_item.flags() & ~Qt.ItemFlag.ItemIsEditable)
-            if not full_p.exists():
+            if not raw_file_exists(full_p):  # plain file or '<file>|scan<N>'
                 T = get_theme(tab.parent_window.dark_mode)
                 f_item.setForeground(QBrush(QColor(T.missing_file_fg)))
             tab.table.setItem(row, 1, f_item)

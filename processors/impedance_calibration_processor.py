@@ -126,6 +126,7 @@ class ImpedanceCalibrationProcessor(BaseProcessor):
     def _load_traces_custom(self, json_data, settings=None):
         from processors.public.read_colton_files import read_data_simple
         from pathlib import Path
+        from utils.multi_scan_import import raw_file_exists
         settings = settings or {}
         data_files = json_data.get("data_files", {})
         
@@ -157,7 +158,7 @@ class ImpedanceCalibrationProcessor(BaseProcessor):
                 continue
             
             full_path = Path(self.parent_window.base_dir) / Path(rel_path)
-            if not full_path.exists():
+            if not raw_file_exists(full_path):  # plain file or '<file>|scan<N>'
                 logger.warning(f"Data file not found: {full_path}")
                 continue
             

@@ -37,6 +37,11 @@ class ComparisonTab(QWidget):
         
         # Listen for changes made in Analysis or Discovery tabs
         self.parent_window.experimentDataChanged.connect(self._on_external_data_changed)
+        # Analysis-settings edits replace a loaded basket's stored settings
+        settings_signal = getattr(self.parent_window, "experimentSettingsChanged", None)
+        if settings_signal is not None:
+            # Emitted just before experimentDataChanged, which does the rebuild.
+            settings_signal.connect(lambda p: self._drop_settings_override(p, rebuild=False))
 
         self.setAcceptDrops(True)
         self._init_ui()
@@ -233,31 +238,56 @@ class ComparisonTab(QWidget):
 
         if reply == QMessageBox.StandardButton.Yes:
             try:
-                # 1. Read the JSON file
-                with open(path_str, 'r') as f:
-                    data = json.load(f)
-                
+                is_active = str(ProjectManager.Session.get_path()) == path_str
+                if is_active:
+                    # Write pending edits first so the reload below loses nothing.
+                    flush = getattr(self.parent_window, "flush_pending_saves", None)
+                    if flush:
+                        flush()
+
+                # 1. Read the JSON file (refuse to write if it cannot be read)
+                data = ProjectManager.read_json(path_obj)
+                if not data:
+                    raise ValueError(f"Could not read {path_obj.name}; nothing was changed.")
+
                 # 2. Clear the settings (the system will use factory defaults when empty)
                 data["analysis_settings"] = {}
-                
-                # 3. Write back to disk
-                with open(path_str, 'w') as f:
-                    json.dump(data, f, indent=4)
-                
-                # 4. Invalidate the memory cache
+
+                # 3. Write back to disk atomically
+                if not ProjectManager.write_json(path_obj, data):
+                    raise OSError(f"Could not write {path_obj.name}.")
+
+                # 4. Invalidate the memory cache and the basket override
                 if path_str in self._json_cache:
                     del self._json_cache[path_str]
-                
-                # 5. Notify the rest of the app to update (e.g., Analysis and Discovery tabs)
-                self.parent_window.experimentDataChanged.emit(path_str)
-                
-                # 6. If this file is the active session, reload the session object
-                if str(ProjectManager.Session.get_path()) == path_str:
+                self._drop_settings_override(path_str, rebuild=False)
+
+                # 5. If this file is the active session, reload the session object
+                if is_active:
                     ProjectManager.Session.load_experiment(path_obj)
-                
+
+                # 6. Notify the rest of the app to update (e.g., Analysis and Discovery tabs)
+                self.parent_window.experimentDataChanged.emit(path_str)
+
                 self.rebuild_plots()
             except Exception as e:
-                print(f"ComparisonTab: Error resetting settings for {path_str}: {e}")
+                logger.exception(f"ComparisonTab: Error resetting settings for {path_str}")
+                QMessageBox.critical(self, "Reset Failed", str(e))
+
+    def _drop_settings_override(self, path_str: str, rebuild: bool = True):
+        """Show ``path_str`` with its own settings instead of the basket's stored copy.
+
+        Called when the user edits that experiment's analysis settings, so the
+        basket reflects the edit.
+        """
+        changed = False
+        for entries in self.grid_data.values():
+            for entry in entries:
+                if entry["path"] == path_str and "analysis_settings" in entry:
+                    del entry["analysis_settings"]
+                    changed = True
+        if changed and rebuild:
+            self.rebuild_plots()
 
     def _remove_single_experiment(self, rc, path_str):
         """Removes a single experiment from a specific grid cell."""
@@ -364,8 +394,11 @@ class ComparisonTab(QWidget):
                             # Last resort: just the filename
                             rel_path = p_obj.name
                     
-                    # Get analysis settings efficiently
-                    settings = self._json_cache.get(path_str, {}).get("analysis_settings")
+                    # Store what is drawn: the basket override if this trace
+                    # has one, otherwise the experiment's own settings.
+                    settings = entry.get("analysis_settings")
+                    if settings is None:
+                        settings = self._json_cache.get(path_str, {}).get("analysis_settings")
                     if settings is None:
                         settings = ProjectManager.read_json(p_obj).get("analysis_settings", {})
 
@@ -438,32 +471,15 @@ class ComparisonTab(QWidget):
                         
                     path_obj = data_root / rel_path
                     path_str = str(path_obj)
-                    loaded_analysis_settings = exp_data["analysis_settings"]
-                    
-                    # Update the actual experiment JSON file on disk safely
-                    if path_obj.exists():
-                        try:
-                            with open(path_str, 'r', encoding='utf-8') as f:
-                                exp_json = json.load(f)
-                            exp_json["analysis_settings"] = loaded_analysis_settings
-                            with open(path_str, 'w', encoding='utf-8') as f:
-                                json.dump(exp_json, f, indent=4)
-                        except Exception as e:
-                            logger.error(f"Failed to update settings for {path_str}: {e}")
-                    
-                    # Invalidate cache and notify other tabs
-                    if path_str in self._json_cache: 
-                        del self._json_cache[path_str]
-                    
-                    # If this experiment is the active session, reload it to reflect changes in Analysis Tab
-                    if str(ProjectManager.Session.get_path()) == path_str:
-                        ProjectManager.Session.load_experiment(path_obj)
-                        
-                    # Restore axis assignment
-                    axis_num = exp_data.get("axis", 1)
-                    
-                    self.parent_window.experimentDataChanged.emit(path_str)
-                    entries_for_cell.append({"path": path_str, "axis": axis_num})
+
+                    # Loading a basket never writes to the referenced
+                    # experiments. The settings stored in the basket are kept
+                    # as a per-trace override, used only for drawing here,
+                    # until the user edits that experiment's own settings.
+                    entry = {"path": path_str, "axis": exp_data.get("axis", 1)}
+                    if "analysis_settings" in exp_data:
+                        entry["analysis_settings"] = exp_data["analysis_settings"]
+                    entries_for_cell.append(entry)
                 new_grid_data[(r, c)] = entries_for_cell
             self.grid_data = new_grid_data
             
@@ -529,7 +545,10 @@ class ComparisonTab(QWidget):
 
                         tech = data.get("core", {}).get("technique", "Unknown") # Provide default
                         processor = get_processor(tech, self.parent_window)
-                        
+                        # Basket override (from a loaded basket); None means
+                        # use the experiment's own analysis settings.
+                        processor.settings_override = entry.get("analysis_settings")
+
                         target_ax = ax
                         if axis_num == 2:
                             if ax2 is None:
@@ -566,7 +585,8 @@ class ComparisonTab(QWidget):
         # Option 3: Global Legend Logic
         if gs["legend_mode"] == "Global Figure Legend":
             handles, labels = [], []
-            for ax in self._axes_map.values():
+            # _axes_map maps Axes -> (row, col); iterate the keys (the Axes).
+            for ax in self._axes_map:
                 h, l = ax.get_legend_handles_labels()
                 handles.extend(h); labels.extend(l)
             # Remove duplicates for the figure legend

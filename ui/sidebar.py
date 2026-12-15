@@ -392,6 +392,7 @@ class SidebarWidget(QFrame):
         if level == "exp":
             # Load the experiment only when a full click (release) occurs
             path = Path(item.data(Qt.ItemDataRole.UserRole))
+            self._flush_pending_saves()  # pending edits belong to the old experiment
             ProjectManager.Session.load_experiment(path)
             self.experimentChanged.emit()
         elif level == "config":
@@ -418,6 +419,7 @@ class SidebarWidget(QFrame):
         
         if not is_exp:
             # If we select a folder or nothing, clear the active experiment view
+            self._flush_pending_saves()
             ProjectManager.Session.clear()
             self.experimentChanged.emit()
 
@@ -435,6 +437,17 @@ class SidebarWidget(QFrame):
         pass
 
     # ------------------------------------------------------------------ CRUD
+    def _name_is_valid(self, name) -> bool:
+        """Check a user-entered folder/experiment name before it reaches disk.
+
+        Shows a warning and returns False for names such as '', '..', or
+        names with path separators that would escape the data folder.
+        """
+        ok, msg = validate_filename(name)
+        if not ok:
+            QMessageBox.warning(self, "Invalid Name", msg)
+        return ok
+
     def create_new_entry(self, level, current_item=None):
         """
         Creates a new file system entry. 
@@ -452,7 +465,8 @@ class SidebarWidget(QFrame):
             dlg = NewExperimentDialog(self.parent_window)
             if dlg.exec() != NewExperimentDialog.DialogCode.Accepted: return
             name, technique = dlg.get_values()
-            
+            if not self._name_is_valid((name or "").strip()): return
+
             # Resolve path logic
             sample_item = current_item if current_item.data(Qt.ItemDataRole.UserRole + 1) == "sample" else current_item.parent()
             collab_item = sample_item.parent()
@@ -468,6 +482,7 @@ class SidebarWidget(QFrame):
         else:
             name, ok = QInputDialog.getText(self, "New Entry", f"Enter {level} name:")
             if not ok or not name: return
+            if not self._name_is_valid(name): return
 
             try:
                 path = self.parent_window.base_dir / "SpectraLink_Data"
@@ -544,7 +559,8 @@ class SidebarWidget(QFrame):
     def _rename_item(self, item, level):
         new_name, ok = QInputDialog.getText(self, "Rename", f"New name for '{item.text()}':")
         if not ok or not new_name: return
-        
+        if not self._name_is_valid(new_name): return
+
         try:
             old_path = None
             if level == "collab":
@@ -554,7 +570,19 @@ class SidebarWidget(QFrame):
             elif level == "exp" or level == "config":
                 old_path = Path(item.data(Qt.ItemDataRole.UserRole))
             
-            ProjectManager.rename_path(old_path, f"{new_name}.json" if level in ["exp", "config"] else new_name)
+            affects_session = ProjectManager.Session.is_within(old_path)
+            if affects_session:
+                # Write pending edits to the old path before it moves, and
+                # wait so no background save can recreate the old file.
+                self._flush_pending_saves()
+
+            new_path = ProjectManager.rename_path(old_path, f"{new_name}.json" if level in ["exp", "config"] else new_name)
+
+            if affects_session:
+                # Point the session at the new location so the next save
+                # does not recreate the old file.
+                ProjectManager.Session.on_path_moved(old_path, new_path)
+                self.experimentChanged.emit()
             self.update_root() # Full refresh
             logger.info(f"Renamed {level} from '{old_path.name}' to '{new_name}'")
 
@@ -564,11 +592,34 @@ class SidebarWidget(QFrame):
         reply = QMessageBox.question(self, "Delete", f"Delete '{item.text()}'?", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         if reply != QMessageBox.StandardButton.Yes: return
         try:
-            ProjectManager.delete_file(Path(item.data(Qt.ItemDataRole.UserRole)))
+            path = Path(item.data(Qt.ItemDataRole.UserRole))
+            if ProjectManager.Session.is_within(path):
+                # Drop unsaved edits of the experiment being deleted, let any
+                # in-flight save finish, then forget the session so nothing
+                # writes the file back.
+                discard = getattr(getattr(self.parent_window, "discovery_tab", None), "discard_pending_save", None)
+                if discard:
+                    discard()
+                self._wait_for_background_saves()
+                ProjectManager.Session.clear()
+                self.experimentChanged.emit()
+            ProjectManager.delete_file(path)
             self.update_root() # Full refresh
             logger.info(f"Deleted experiment: {item.text()}")
 
         except Exception as e: QMessageBox.critical(self, "Error", str(e))
+
+    def _flush_pending_saves(self):
+        """Ask the main window to write debounced edits and wait for saves."""
+        flush = getattr(self.parent_window, "flush_pending_saves", None)
+        if flush:
+            flush()
+
+    @staticmethod
+    def _wait_for_background_saves(timeout_ms: int = 10000):
+        from PyQt6.QtCore import QThreadPool
+        if not QThreadPool.globalInstance().waitForDone(timeout_ms):
+            logger.warning("Background saves did not finish within %d ms.", timeout_ms)
 
     def _delete_comparison_config(self, item):
         """Deletes a comparison configuration file from disk."""

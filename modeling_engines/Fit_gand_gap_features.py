@@ -22,6 +22,31 @@ import matplotlib.cm as cm
 
 
 # --- Fitting Helper Functions ---
+def linear_fit_with_slope_error(x, y, w=None):
+    """Straight-line least-squares fit y = slope * x + intercept.
+
+    Returns ``(poly, slope_err)`` where ``poly = [slope, intercept]`` in the
+    units of y/x and y, and ``slope_err`` is the 1-sigma standard error of the
+    slope in the same units as the slope.
+
+    With fewer than 3 points the residual has zero degrees of freedom, so no
+    uncertainty can be estimated: the line is still fitted but ``slope_err``
+    is NaN. (``np.polyfit(..., cov=True)`` raises ValueError in that case.)
+    """
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    if len(x) < 3:
+        return np.polyfit(x, y, 1, w=w), float("nan")
+    poly, cov = np.polyfit(x, y, 1, w=w, cov=True)
+    return poly, float(np.sqrt(cov[0, 0]))
+
+
+def format_pm(value, err, fmt=".2f"):
+    """Format 'value ± err', writing 'n/a' for a NaN uncertainty."""
+    err_txt = "n/a" if not np.isfinite(err) else format(err, fmt)
+    return f"{format(value, fmt)} ± {err_txt}"
+
+
 def asymmetric_lorentzian(E, E0, A0, gamma_left, gamma_right, y_offset):
     """Asymmetric Lorentzian line shape with independent left/right HWHM broadening."""
     gamma = np.where(E < E0, gamma_left, gamma_right)
@@ -112,7 +137,7 @@ class MultiViewCanvas(FigureCanvas):
 
         phase_mult = -1.0 if flip_phase else 1.0
         all_fields = sorted(ea_dict.keys())
-        colors = cm.get_cmap('plasma')(np.linspace(0.15, 0.85, len(all_fields)))
+        colors = matplotlib.colormaps['plasma'](np.linspace(0.15, 0.85, len(all_fields)))
 
         for idx, F_kv in enumerate(all_fields):
             if F_kv not in active_fields:
@@ -171,15 +196,14 @@ class MultiViewCanvas(FigureCanvas):
                 dE_meV = np.abs(E1 - E2) * 1000.0 
                 
                 # Linear fit with covariance to get uncertainty
-                poly, cov = np.polyfit(F_23, dE_meV, 1, cov=True)
+                poly, err_slope = linear_fit_with_slope_error(F_23, dE_meV)
                 slope, intercept = poly
-                err_slope = np.sqrt(np.diag(cov))[0]
-                
+
                 fit_line = slope * F_23 + intercept
-                
+
                 ax1.plot(F_23, dE_meV, marker, color=color, markersize=6, linestyle='', label=f'{label_prefix} Data')
-                ax1.plot(F_23, fit_line, '--', color=color, alpha=0.7, 
-                         label=f'{label_prefix} Fit: slope = {slope:.2f} ± {err_slope:.2f}')
+                ax1.plot(F_23, fit_line, '--', color=color, alpha=0.7,
+                         label=f'{label_prefix} Fit: slope = {format_pm(slope, err_slope)}')
 
         plot_spacing_fit(E_d, E_f, 'green', 'o', '$\Delta E_{df}$')
         plot_spacing_fit(E_d, E_g, 'purple', 's', '$\Delta E_{dg}$')
@@ -202,15 +226,14 @@ class MultiViewCanvas(FigureCanvas):
                 
                 weights = F_array / np.sum(F_array)
                 # Include cov=True for uncertainty
-                poly, cov = np.polyfit(log_F, log_A, 1, w=np.sqrt(weights), cov=True)
+                poly, err_n = linear_fit_with_slope_error(log_F, log_A, w=np.sqrt(weights))
                 slope_n = poly[0]
-                err_n = np.sqrt(np.diag(cov))[0]
                 intercept = poly[1]
-                
+
                 fit_amp = np.exp(intercept) * (F_array ** slope_n)
                 ax2.loglog(F_array, amp, 'o', color=col, label=f'{key} Data')
-                ax2.loglog(F_array, fit_amp, '--', color=col, 
-                           label=f'{key} Fit: $n = {slope_n:.3f} \pm {err_n:.3f}$')
+                ax2.loglog(F_array, fit_amp, '--', color=col,
+                           label=f'{key} Fit: $n = {format_pm(slope_n, err_n, ".3f")}$')
 
         ax2.set_xlabel('Electric Field $F$ (kV/cm) [Log Scale]', fontweight='bold')
         ax2.set_ylabel('Amplitude $|\Delta A|$ (mOD) [Log Scale]', fontweight='bold')
@@ -235,7 +258,7 @@ class MultiViewCanvas(FigureCanvas):
         titles = ['d (Peak: Asym. Lorentzian)', 'e (Zero: Cubic Spline)', 
                   'f (Trough: Asym. Lorentzian)', 'g (Zero: Cubic Spline)', 'h (Peak: Asym. Lorentzian)']
         
-        colors = cm.get_cmap('plasma')(np.linspace(0.15, 0.85, len(fields_kv)))
+        colors = matplotlib.colormaps['plasma'](np.linspace(0.15, 0.85, len(fields_kv)))
 
         for idx, key in enumerate(keys):
             ax = self.fig.add_subplot(2, 3, idx + 1)
@@ -613,9 +636,8 @@ class MainWindow(QMainWindow):
             def get_spacing_stats(E1, E2, label):
                 if len(E1) == len(F_arr):
                     dE_meV = np.abs(E1 - E2) * 1000.0
-                    poly, cov = np.polyfit(F_23, dE_meV, 1, cov=True)
-                    err = np.sqrt(np.diag(cov))[0]
-                    return f"• {label} slope = {poly[0]:.2f} ± {err:.2f}<br>"
+                    poly, err = linear_fit_with_slope_error(F_23, dE_meV)
+                    return f"• {label} slope = {format_pm(poly[0], err)}<br>"
                 return ""
 
             summary += get_spacing_stats(E_d, E_f, "|E_d - E_f|")
@@ -629,11 +651,11 @@ class MainWindow(QMainWindow):
 
             summary += f"<b>Weighted Field Exponents (log-log):</b><br>"
             if len(Amp_d) == len(F_arr) and np.all(Amp_d > 0):
-                poly, cov = np.polyfit(np.log(F_arr), np.log(Amp_d), 1, w=w, cov=True)
-                summary += f"• Peak 'd' slope n = {poly[0]:.3f} ± {np.sqrt(np.diag(cov))[0]:.3f}<br>"
+                poly, err = linear_fit_with_slope_error(np.log(F_arr), np.log(Amp_d), w=w)
+                summary += f"• Peak 'd' slope n = {format_pm(poly[0], err, '.3f')}<br>"
             if len(Amp_f) == len(F_arr) and np.all(Amp_f > 0):
-                poly, cov = np.polyfit(np.log(F_arr), np.log(Amp_f), 1, w=w, cov=True)
-                summary += f"• Trough 'f' slope n = {poly[0]:.3f} ± {np.sqrt(np.diag(cov))[0]:.3f}<br>"
+                poly, err = linear_fit_with_slope_error(np.log(F_arr), np.log(Amp_f), w=w)
+                summary += f"• Trough 'f' slope n = {format_pm(poly[0], err, '.3f')}<br>"
 
         self.txt_results.setHtml(summary)
 

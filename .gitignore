@@ -1,8 +1,10 @@
 *.pyc
 # /Data/
-_pycache_/
+__pycache__/
 build/
 dist/
 *.zip
 .DS_Store
 *.log
+.venv/
+logs/

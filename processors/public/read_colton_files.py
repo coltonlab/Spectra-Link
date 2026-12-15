@@ -10,6 +10,7 @@ import pandas as pd
 import numpy as np
 import os
 from utils.app_logger import logger
+from utils.multi_scan_import import open_raw_text, raw_file_exists, raw_file_mtime
 from processors.public.colton_math_functions import phase_data, phase_data_experiemnt
 
 # module-level cache
@@ -25,11 +26,12 @@ def read_data_simple(file_path):
     Loads data and returns a dictionary of raw NumPy arrays.
     This is much less 'complicated' than passing DataFrames around.
     """
-    if not os.path.exists(file_path):
+    # file_path may be a plain file or a multi-scan reference '<file>|scan<N>'
+    if not raw_file_exists(file_path):
         return None
 
     # Check modification time to see if file has changed since last load
-    mtime = os.path.getmtime(file_path)
+    mtime = raw_file_mtime(file_path)
     if file_path in _data_cache:
         cached_mtime, cached_data = _data_cache[file_path]
         if cached_mtime == mtime:
@@ -38,7 +40,7 @@ def read_data_simple(file_path):
     try:
         # 1. Detect Header
         # Use 'latin-1' for initial read to avoid decoding errors with unknown characters
-        with open(file_path, 'r', encoding="latin-1", errors="ignore") as f:
+        with open_raw_text(file_path) as f:
             first_chunk = f.read(4000)
         
         is_double = False
@@ -63,7 +65,8 @@ def read_data_simple(file_path):
             df = read_data_with_dynamic_header(file_path, header=header_str)
         else:
             # Generic load if header detection fails
-            df = pd.read_csv(file_path, sep='\t', skiprows=15, skipfooter=3, engine='python')
+            with open_raw_text(file_path) as f:
+                df = pd.read_csv(f, sep='\t', skiprows=15, skipfooter=3, engine='python')
             logger.warning(f"Could not detect header, loaded with generic settings. File: {file_path}")
         
         # 3. Handle double lock-in selection
@@ -137,7 +140,7 @@ def read_data_simple(file_path):
 This function reads in the data by looking at the "Digikrom Spectr.:0 (?)	X810 (V)	Y810 (V)	R810 (V)	X830 (V)	Y830 (V)	R830 (V)" before the data headers
 '''
 def _detect_delimiter(file_path):
-    with open(file_path, "r", encoding="latin-1", errors="ignore") as f:
+    with open_raw_text(file_path) as f:
         for line in f:
             if not line.strip():
                 continue
@@ -154,7 +157,7 @@ def read_data_with_dynamic_header(file_path, header):
     delimiter = _detect_delimiter(file_path)
 
     # Efficiently find the header without loading the whole file into strings
-    with open(file_path, "r", encoding="latin-1", errors="ignore") as f:
+    with open_raw_text(file_path) as f:
         for i, line in enumerate(f):
             if header in line:
                 header_index = i
@@ -164,7 +167,8 @@ def read_data_with_dynamic_header(file_path, header):
         raise ValueError("Could not find header row")
 
     # Read the data into a DataFrame, skipping unnecessary lines
-    df = pd.read_csv(file_path, skiprows=header_index, sep=delimiter, dtype=np.float64, engine='python', skipfooter=3)
+    with open_raw_text(file_path) as f:
+        df = pd.read_csv(f, skiprows=header_index, sep=delimiter, dtype=np.float64, engine='python', skipfooter=3)
     return df
 
 

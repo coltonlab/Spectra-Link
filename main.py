@@ -2,7 +2,7 @@ import sys
 import os
 from pathlib import Path
 from PyQt6.QtWidgets import QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout, QTabWidget, QSplitter, QSplashScreen, QMessageBox
-from PyQt6.QtCore import Qt, pyqtSignal, QStandardPaths, QTimer
+from PyQt6.QtCore import Qt, pyqtSignal, QStandardPaths, QTimer, QThreadPool
 from PyQt6.QtGui import QIcon, QPixmap
 
 from ui.theme import get_theme, apply_palette_to_app
@@ -15,6 +15,7 @@ from ui.modeling_tab import ModelingTab # Import ModelingTab from its new locati
 from ui.stylesheets import build_stylesheet
 from utils.app_logger import setup_logging, logger
 from ui.sidebar import SidebarWidget
+from ui.excepthook import install_excepthook
 
 # ──────────────────────────────────────────────────────────────────────────────
 import numpy as np # Added for mock data generation
@@ -52,6 +53,9 @@ class SpectraLink(QMainWindow):
     # Global signal to notify tabs when any experiment's underlying JSON data has changed.
     # The string parameter is the absolute path to the modified JSON file.
     experimentDataChanged = pyqtSignal(str)
+    # Emitted when the user edits an experiment's analysis settings (path).
+    # The Comparison basket then drops its stored copy of those settings.
+    experimentSettingsChanged = pyqtSignal(str)
 
     def __init__(self):
         super().__init__()
@@ -131,11 +135,29 @@ class SpectraLink(QMainWindow):
         if self.tabs.currentWidget() == self.analysis_tab:
             self.analysis_tab.execute_plot()
 
+    # ------------------------------------------------------------------ SAVES
+    def flush_pending_saves(self, wait: bool = True, timeout_ms: int = 10000) -> None:
+        """Write every debounced edit now; optionally wait for background saves.
+
+        Called before switching or renaming/deleting an experiment, on tab
+        change, and when the window closes, so no edit is lost or written to
+        the wrong file.
+        """
+        self.discovery_tab.flush_pending_save()
+        self.modeling_tab.flush_pending_save()
+        if wait and not QThreadPool.globalInstance().waitForDone(timeout_ms):
+            logger.warning("Background saves did not finish within %d ms.", timeout_ms)
+
+    def closeEvent(self, event):
+        self.flush_pending_saves()
+        super().closeEvent(event)
+
     def _on_tab_changed(self, index):
         """
         When the user switches to the Interactive Analysis tab, automatically
         run the analysis for the currently selected experiment.
         """
+        self.flush_pending_saves(wait=False)
         current_widget = self.tabs.widget(index)
         if current_widget == self.analysis_tab:
             # Check if an experiment is loaded before trying to run
@@ -177,6 +199,7 @@ class SpectraLink(QMainWindow):
 if __name__ == "__main__":
     app = QApplication(sys.argv)
     setup_logging()
+    install_excepthook()  # show errors in a dialog instead of aborting
 
     # ── Splash Screen ─────────────────────────────────────────────────────────
     # Load the splash screen image from the bundled Images folder

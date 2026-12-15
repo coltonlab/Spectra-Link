@@ -20,15 +20,16 @@ from utils.app_logger import logger
 # ──────────────────────────────────────────────────────────────────────────────
 class SaveWorker(QRunnable):
     """Task to write JSON data to disk in a background thread."""
-    def __init__(self, path, data):
+    def __init__(self, path, data, seq=None):
         super().__init__()
         self.path = path
         self.data = data
+        self.seq = seq  # snapshot order; an older snapshot never overwrites a newer one
 
     @pyqtSlot()
     def run(self):
         try:
-            ProjectManager.write_json(self.path, self.data)
+            ProjectManager.write_json(self.path, self.data, seq=self.seq)
         except Exception as e:
             logger.error(f"Background analysis save failed for {self.path}: {e}")
  
@@ -174,7 +175,6 @@ class AnalysisTab(QWidget):
         cfg = TECHNIQUE_CONFIG.get(technique, {})
         options: list[str] = cfg.get("analysis_options", [])
         # Ensure all available options are populated in the session data with defaults upon initialization
-        modified = False
         for key in options:
             if key not in saved:
                 meta = ANALYSIS_OPTION_META.get(key, {})
@@ -188,11 +188,9 @@ class AnalysisTab(QWidget):
                     saved[key] = meta.get("default", "")
                 else:
                     saved[key] = meta.get("default", False)
-                modified = True
 
-        if modified:
-            ProjectManager.Session.save()
-
+        # Defaults are filled in memory only. Opening an experiment must not
+        # write its file; they are saved with the next real settings change.
         self._settings_panel.rebuild(technique, saved)
 
     # ──────────────────────────────────────────────────────────────────────────
@@ -214,17 +212,24 @@ class AnalysisTab(QWidget):
 
         # 1. Background Persist to disk (don't block the UI)
         current_path = ProjectManager.Session.get_path()
-        if current_path:
-            import copy
-            data_snapshot = copy.deepcopy(json_data)
-            worker = SaveWorker(current_path, data_snapshot)
+        if current_path and ProjectManager.Session.can_save():
+            path, data_snapshot, seq = ProjectManager.Session.snapshot()
+            worker = SaveWorker(path, data_snapshot, seq)
             QThreadPool.globalInstance().start(worker)
-        
-        # Notify other tabs (Comparison Basket) that this experiment's settings changed
+
+        # Notify other tabs (Comparison Basket) that this experiment's settings changed.
+        # experimentSettingsChanged first: the basket drops its stored copy of
+        # this experiment's settings, then experimentDataChanged redraws it.
+        self._emit_settings_changed(current_path)
         self.parent_window.experimentDataChanged.emit(str(current_path))
 
         # 2. Replot immediately using the in-memory data
         self.execute_plot(trigger_key=key)
+
+    def _emit_settings_changed(self, path):
+        signal = getattr(self.parent_window, "experimentSettingsChanged", None)
+        if signal is not None and path:
+            signal.emit(str(path))
 
     # Public alias used by external callers in the original code
     def update_setting(self, key: str, value):
@@ -275,8 +280,12 @@ class AnalysisTab(QWidget):
                 if key in saved:
                     del saved[key]
 
-            ProjectManager.Session.save()
+            # Refill defaults, then save: a reset is an explicit user edit.
             self.rebuild_options_toolbar(tech)
+            ProjectManager.Session.save()
+            current_path = ProjectManager.Session.get_path()
+            self._emit_settings_changed(current_path)
+            self.parent_window.experimentDataChanged.emit(str(current_path))
             self.execute_plot()
             self.status_label.setText("Settings reset to defaults.")
 
