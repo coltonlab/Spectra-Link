@@ -6,6 +6,7 @@ from pathlib import Path
 from processors.base_processor import BaseProcessor
 from utils.app_logger import logger # Import the global logger
 import processors.public.colton_math_functions as cmf
+from utils.constants import nm_to_ev, ev_to_nm
 
 class EATempProcessor(BaseProcessor):
     """
@@ -75,8 +76,7 @@ class EATempProcessor(BaseProcessor):
 
             if wl_ac is not None and wl_dc is not None:
                 # Safety: Ensure DC isn't zero to avoid NaNs/Infs
-                int_dc_safe = np.interp(wl_ac, wl_dc, int_dc)
-                int_dc_safe = np.where(int_dc_safe == 0, 1e-9, int_dc_safe)
+                int_dc_safe = self.mask_zero_dc(np.interp(wl_ac, wl_dc, int_dc), f"(EA Temp Series, {temp} K)")
 
                 ea_vals = cmf.EA(int_ac, int_dc_safe)
                 
@@ -112,8 +112,9 @@ class EATempProcessor(BaseProcessor):
                         wl_s, int_s = self.load_raw_data(dc_path)
                         if wl_s is not None:
                             i0 = np.interp(wl_s, wl_b, int_b)
-                            ratio = np.where(i0 != 0, int_s / i0, 1e-9)
-                            abs_vals = -np.log10(np.where(ratio > 0, ratio, 1e-9))
+                            with np.errstate(divide="ignore", invalid="ignore"):
+                                ratio = int_s / i0
+                            abs_vals = self.absorbance_from_ratio(ratio, f"(EA Temp overlay, {temp} K)")
                             trace["absorption"] = (wl_s, abs_vals)
 
         return traces
@@ -138,7 +139,8 @@ class EATempProcessor(BaseProcessor):
             y = -y
 
         if settings.get("normalize_to_peak"):
-            peak = np.max(np.abs(y))
+            finite = np.abs(y[np.isfinite(y)])  # NaN gaps must not disable normalising
+            peak = finite.max() if finite.size else 0.0
             if peak > 0:
                 y /= peak
 
@@ -151,7 +153,7 @@ class EATempProcessor(BaseProcessor):
 
         if settings.get("convert_to_ev"):
             with np.errstate(divide="ignore", invalid="ignore"):
-                x = np.where(x > 0, 1240.0 / x, np.nan)
+                x = nm_to_ev(x)
 
         return x, y
 
@@ -203,7 +205,7 @@ class EATempProcessor(BaseProcessor):
                         continue
                     vx = line.get("x")
                     if vx and vx > 0:
-                        plot_x = vx if use_ev else 1240.0 / vx
+                        plot_x = vx if use_ev else ev_to_nm(vx)
                         ax.axvline(
                             plot_x,
                             color=line.get("color", "black"),
@@ -236,7 +238,7 @@ class EATempProcessor(BaseProcessor):
                     wl_abs, vals_abs = wl_abs[abs_mask], vals_abs[abs_mask]
 
                     if len(wl_abs) > 0:
-                        x_abs = 1240.0 / wl_abs if use_ev else wl_abs
+                        x_abs = nm_to_ev(wl_abs) if use_ev else wl_abs
                         ax_abs.plot(x_abs, vals_abs, color=color, linewidth=0.8, linestyle=':', alpha=0.4)
 
             if len(traces) > 1 and vmin != vmax and settings.get("show_colorbar", True):

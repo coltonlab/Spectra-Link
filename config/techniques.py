@@ -1,3 +1,5 @@
+from utils.constants import HC_EV_NM
+
 # ──────────────────────────────────────────────────────────────────────────────
 #  Technique definitions
 # ──────────────────────────────────────────────────────────────────────────────
@@ -480,7 +482,7 @@ ANALYSIS_OPTION_META: dict[str, dict] = {
     },
     "convert_to_ev": {
         "label":   "nm → eV",
-        "tooltip": "Convert the wavelength axis to photon energy using E = 1240 / λ (nm)",
+        "tooltip": f"Convert the wavelength axis to photon energy using E = hc / λ with hc = {HC_EV_NM} eV·nm",
         "category": "Axes",
     },
     "normalize_to_peak": {

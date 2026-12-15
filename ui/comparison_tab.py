@@ -565,8 +565,11 @@ class ComparisonTab(QWidget):
                             line_width=gs["line_width"],   # Option 4
                             show_legend=(gs["legend_mode"] == "Individual") # Option 3
                         )
-                    except Exception:
+                    except Exception as exc:
                         logger.exception(f"ComparisonTab: Error rendering experiment from path: {path}")
+                        # Show the failure in the panel instead of a silently empty plot.
+                        ax.text(0.5, 0.1 + 0.1 * i, f"{Path(path).stem}: {exc}", ha='center', va='center',
+                                transform=ax.transAxes, fontsize=7, color='red', wrap=True)
 
                 x_label = ax.get_xlabel()
                 if not x_label and ax2 is not None:

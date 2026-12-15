@@ -108,6 +108,8 @@ def test_generate_plot_applies_custom_color_and_alpha(tmp_path):
         "data_files": {
             "open_file": "open.csv",
         },
+        # The fake file has series R/X columns; parallel mode would need G/B.
+        "global_settings": {"circuit_model": "Series"},
         "analysis_settings": {
             "show_open_scan": True,
             "open_color": "green",

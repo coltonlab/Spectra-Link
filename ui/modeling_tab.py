@@ -150,8 +150,8 @@ class ModelingTab(QWidget):
 
         # ── Data Handshake ──────────────────────────────────────────────────
         # Use the processor to get the actual processed data from the session
-        processor = get_processor(tech, self.parent_window)
         try:
+            processor = get_processor(tech, self.parent_window)
             settings = data.get("analysis_settings", {})
             # For modeling we want all raw traces available (including hidden scans)
             if tech == "Impedance Calibration":

@@ -4,6 +4,7 @@ import matplotlib.pyplot as plt
 
 from processors.cd_processor import CDProcessor
 from utils.app_logger import logger
+from utils.constants import ev_to_nm
 
 
 class CDSeriesProcessor(CDProcessor):
@@ -145,7 +146,7 @@ class CDSeriesProcessor(CDProcessor):
                         continue
                     wavelength = line.get("x")
                     if wavelength is not None and wavelength > 0:
-                        x_line = wavelength if use_ev else 1240.0 / wavelength
+                        x_line = wavelength if use_ev else ev_to_nm(wavelength)
                         ax.axvline(
                             x_line,
                             color=line.get("color", "black"),

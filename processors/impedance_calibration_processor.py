@@ -175,9 +175,14 @@ class ImpedanceCalibrationProcessor(BaseProcessor):
                 real_key = self._find_column(data_dict, ("G", "G (S)", "Conductance"))
                 imag_key = self._find_column(data_dict, ("B", "B (S)", "Susceptance"))
 
-            if not real_key or not imag_key:
-                real_key = self._find_column(data_dict, ("R", "R (Ohm)", "R (Ω)", "Resistance"))
-                imag_key = self._find_column(data_dict, ("X", "X (Ohm)", "X (Ω)", "Reactance"))
+            if not is_series_mode and (not real_key or not imag_key):
+                # Parallel mode needs admittance (G, B). Using R/X here would
+                # invert an impedance as if it were an admittance: wrong Z.
+                raise ValueError(
+                    f"Parallel circuit model needs conductance G and susceptance B columns, "
+                    f"but {Path(rel_path).name} has none (columns: {list(data_dict.keys())}). "
+                    f"If this file was measured in series mode (R, X), set the circuit model to Series."
+                )
 
             if f_key and real_key and imag_key:
                 f_vals = np.asarray(data_dict[f_key], dtype=np.float64)
@@ -296,6 +301,7 @@ class ImpedanceCalibrationProcessor(BaseProcessor):
 
         except Exception as e:
             logger.exception(f"ImpedanceCalibrationProcessor.generate_plot error: {e}")
+            self.last_error = str(e)  # shown by the Analysis tab
             return False
 
     def export_data(self, save_path: str, path=None) -> bool:

@@ -17,6 +17,8 @@ class BaseProcessor:
         # Analysis settings to use instead of the experiment's own (e.g. the
         # copy stored in a Comparison basket). Never written back to the file.
         self.settings_override: dict | None = None
+        # Message of the last failure in generate_plot, for the GUI to show.
+        self.last_error: str | None = None
         self.apply_publication_style()
 
     def apply_publication_style(self):
@@ -66,6 +68,51 @@ class BaseProcessor:
             data = dict(data)
             data["analysis_settings"] = self.settings_override
         return data
+
+    @staticmethod
+    def absorbance_from_ratio(ratio, context: str = "") -> np.ndarray:
+        """Absorbance in OD from the transmitted-intensity ratio I / I0.
+
+        Beer–Lambert: I = I0 · 10^(-A), so A = -log10(I / I0) (base-10 OD).
+        With the same detector and gain for sample and reference scans, the
+        voltage ratio equals the intensity ratio.
+
+        A is only defined for 0 < I/I0 < inf. Points outside that (zero or
+        negative sample signal, zero reference, NaN) become NaN, i.e. a gap in
+        the plot, and are counted in the log. Previously they were replaced by
+        I/I0 = 1e-9, which plotted as a fake A = 9 OD.
+
+        Hand check: I/I0 = 0.1 -> A = 1 OD; I/I0 = 0.5 -> A = 0.30103 OD.
+        """
+        ratio = np.asarray(ratio, dtype=float)
+        valid = np.isfinite(ratio) & (ratio > 0)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            absorbance = np.where(valid, -np.log10(np.where(valid, ratio, 1.0)), np.nan)
+        n_bad = int(np.count_nonzero(~valid))
+        if n_bad:
+            logger.warning(
+                f"Absorbance undefined at {n_bad} of {ratio.size} points (I/I0 <= 0 or not finite); "
+                f"shown as gaps. {context}".rstrip()
+            )
+        return absorbance
+
+    @staticmethod
+    def mask_zero_dc(dc, context: str = "") -> np.ndarray:
+        """Return the DC (transmission) signal with zero or non-finite points set to NaN.
+
+        EA and CD divide the AC signal by the DC signal; where DC = 0 the
+        result is undefined, so those points become NaN (a gap) instead of
+        ±inf or a made-up value. Valid points are returned unchanged.
+        """
+        dc = np.asarray(dc, dtype=float)
+        bad = ~np.isfinite(dc) | (dc == 0)
+        n_bad = int(np.count_nonzero(bad))
+        if n_bad:
+            logger.warning(
+                f"DC signal is zero or not finite at {n_bad} of {dc.size} points; "
+                f"shown as gaps. {context}".rstrip()
+            )
+        return np.where(bad, np.nan, dc)
 
     def get_settings(self, json_data=None) -> dict:
         """Get analysis settings from provided JSON data or fallback to session."""

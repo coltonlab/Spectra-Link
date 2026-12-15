@@ -6,6 +6,7 @@ from pathlib import Path
 import processors.public.colton_math_functions as cmf
 from processors.base_processor import BaseProcessor
 from utils.app_logger import logger
+from utils.constants import nm_to_ev, ev_to_nm
 
 
 PRIMARY_TRACE_COLOR = "#1f4e79"
@@ -80,7 +81,7 @@ class CDProcessor(BaseProcessor):
         if wl_cd is None or cd_ac is None or wl_trans is None or trans_dc is None:
             return None
 
-        trans_dc_interp = np.interp(wl_cd, wl_trans, trans_dc)
+        trans_dc_interp = self.mask_zero_dc(np.interp(wl_cd, wl_trans, trans_dc), "(CD)")
         return cmf.circular_dichrosim(cd_ac, trans_dc_interp)
 
     def _calculate_gcd(self, wl_cd, cd_values, wl_trans, trans_dc, wl_blank, blank_dc):
@@ -89,7 +90,7 @@ class CDProcessor(BaseProcessor):
         blank_interp = np.interp(wl_cd, wl_blank, blank_dc)
         with np.errstate(divide="ignore", invalid="ignore"):
             ratio = np.abs(trans_interp) / np.abs(blank_interp)
-            absorbance = -np.log10(np.where(ratio > 0, ratio, 1e-9))
+            absorbance = self.absorbance_from_ratio(ratio, "(gCD)")
             return np.divide(
                 cd_values,
                 32980 * absorbance,
@@ -128,7 +129,8 @@ class CDProcessor(BaseProcessor):
             y = -y
 
         if settings.get("normalize_to_peak"):
-            peak = np.max(np.abs(y))
+            finite = np.abs(y[np.isfinite(y)])  # NaN gaps must not disable normalising
+            peak = finite.max() if finite.size else 0.0
             if peak > 0:
                 y = y / peak
 
@@ -138,7 +140,7 @@ class CDProcessor(BaseProcessor):
 
         if settings.get("convert_to_ev"):
             with np.errstate(divide="ignore", invalid="ignore"):
-                x = np.where(x > 0, 1240.0 / x, np.nan)
+                x = nm_to_ev(x)
 
         return x, y
 
@@ -173,7 +175,7 @@ class CDProcessor(BaseProcessor):
                     vx = line.get("x")
                     label = line.get("label", "")
                     if vx is not None and vx > 0:
-                        plot_x = vx if use_ev else 1240.0 / vx
+                        plot_x = vx if use_ev else ev_to_nm(vx)
                         ax.axvline(
                             plot_x,
                             color=line.get("color", "black"),

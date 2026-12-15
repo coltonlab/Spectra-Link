@@ -11,7 +11,7 @@ from pathlib import Path
 
 from utils.project_manager import ProjectManager
 from config.techniques import TECHNIQUE_CONFIG, ANALYSIS_OPTION_META
-from processors.factory import get_processor
+from processors.factory import get_processor, UnknownTechniqueError
 from ui.analysis_settings_panel import AnalysisSettingsPanel, _palette
 from utils.app_logger import logger
 
@@ -60,6 +60,7 @@ class AnalysisTab(QWidget):
         self.parent_window = parent_window
         self._current_technique: str | None = None
         self._current_processor = None
+        self._processor_error = None  # why there is no processor, shown to the user
         self._settings_panel = AnalysisSettingsPanel(self.parent_window)
         self._settings_panel.settingChanged.connect(self._on_setting_changed)
         self._init_ui()
@@ -164,7 +165,15 @@ class AnalysisTab(QWidget):
         Updates the floating settings panel with new technique options.
         """
         self._current_technique = technique
-        self._current_processor = get_processor(technique, self.parent_window)
+        self._current_processor = None
+        self._processor_error = None
+        if technique:
+            try:
+                self._current_processor = get_processor(technique, self.parent_window)
+            except UnknownTechniqueError as exc:
+                # No silent fallback to absorbance: tell the user why nothing plots.
+                self._processor_error = str(exc)
+                logger.warning(f"AnalysisTab: {exc}")
 
         # Retrieve and initialize saved states from the experiment JSON
         json_data = ProjectManager.Session.get_data()
@@ -308,15 +317,20 @@ class AnalysisTab(QWidget):
         self.figure.clear()
 
         if self._current_processor is None:
-            self.status_label.setText(f"No processor for '{tech}'")
+            self.status_label.setText(self._processor_error or f"No processor for '{tech}'")
             return
 
+        self._current_processor.last_error = None
         success = self._current_processor.generate_plot(self.figure)
         if success:
             self.canvas.draw()
             self.status_label.setText("Plot updated")
         else: # If generate_plot returned False
-            self.status_label.setText(f"Error in processing '{tech}' (processor returned False or no data)")
+            reason = getattr(self._current_processor, "last_error", None)
+            self.status_label.setText(
+                f"Error in processing '{tech}': {reason}" if reason
+                else f"Error in processing '{tech}' (processor returned False or no data)"
+            )
 
     # ──────────────────────────────────────────────────────────────────────────
     # Publication export

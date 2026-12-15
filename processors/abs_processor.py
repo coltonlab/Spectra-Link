@@ -6,6 +6,7 @@ from pathlib import Path
 from utils.project_manager import ProjectManager
 from utils.app_logger import logger # Import the global logger
 from processors.base_processor import BaseProcessor
+from utils.constants import nm_to_ev, ev_to_nm
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Colorblind-friendly, high-contrast on white
@@ -75,8 +76,7 @@ class ABSProcessor(BaseProcessor):
 
         with np.errstate(divide='ignore', invalid='ignore'):
             ratio = int_s / i0
-            abs_vals = -np.log10(np.where(ratio > 0, ratio, 1e-9))
-        return abs_vals
+        return self.absorbance_from_ratio(ratio, "(Absorption)")
 
     def _process_trace(
         self,
@@ -116,7 +116,8 @@ class ABSProcessor(BaseProcessor):
 
         # 3. Normalize (before offset so scale is clean)
         if settings.get("normalize_to_peak"):
-            peak = np.max(np.abs(y))
+            finite = np.abs(y[np.isfinite(y)])  # NaN gaps must not disable normalising
+            peak = finite.max() if finite.size else 0.0
             if peak > 0:
                 y = y / peak
 
@@ -131,7 +132,7 @@ class ABSProcessor(BaseProcessor):
         # 5. Convert x to eV  (done last so x limits / labels are set once)
         if settings.get("convert_to_ev"):
             with np.errstate(divide="ignore", invalid="ignore"):
-                x = np.where(x > 0, 1240.0 / x, np.nan)
+                x = nm_to_ev(x)
 
         return x, y
 
@@ -171,7 +172,7 @@ class ABSProcessor(BaseProcessor):
                     v_lbl = line.get("label", "")
                     if vx is not None and vx > 0:
                         # Apply unit conversion if necessary (input is assumed eV)
-                        plot_x = vx if use_ev else 1240.0 / vx
+                        plot_x = vx if use_ev else ev_to_nm(vx)
                         ax.axvline(
                             plot_x,
                             color=line.get("color", "black"),

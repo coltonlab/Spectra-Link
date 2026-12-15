@@ -5,6 +5,7 @@ from pathlib import Path
 from processors.base_processor import BaseProcessor
 from utils.app_logger import logger
 import processors.public.colton_math_functions as cmf
+from utils.constants import nm_to_ev, ev_to_nm
 
 class ABSTempProcessor(BaseProcessor):
     SMOOTH_WINDOW = 11
@@ -53,7 +54,9 @@ class ABSTempProcessor(BaseProcessor):
                 int_b_interp = np.interp(wl_s, wl_b, int_b)
                 # Ensure intensities are positive for log calculation
                 int_s_pos, int_b_pos = np.abs(int_s), np.abs(int_b_interp)
-                abs_vals = -np.log10(np.where(int_s_pos/int_b_pos > 0, int_s_pos/int_b_pos, 1e-9))
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    ratio = int_s_pos / int_b_pos
+                abs_vals = self.absorbance_from_ratio(ratio, f"(ABS Temp Series, {temp} K)")
                 
                 traces.append({
                     "wavelengths": wl_s,
@@ -80,7 +83,8 @@ class ABSTempProcessor(BaseProcessor):
             return x, y
 
         if settings.get("normalize_to_peak"):
-            peak = np.max(np.abs(y))
+            finite = np.abs(y[np.isfinite(y)])  # NaN gaps must not disable normalising
+            peak = finite.max() if finite.size else 0.0
             if peak > 0: y /= peak
 
         # 4.5 Scaling Factor
@@ -90,7 +94,7 @@ class ABSTempProcessor(BaseProcessor):
         if settings.get("offset_traces"):
             y += trace_idx * self.OFFSET_STEP
         if settings.get("convert_to_ev"):
-            x = np.where(x > 0, 1240.0 / x, np.nan)
+            x = nm_to_ev(x)
         return x, y
 
     def generate_plot(self, figure, ax=None, path=None, **kwargs) -> bool:
@@ -137,7 +141,7 @@ class ABSTempProcessor(BaseProcessor):
                         continue
                     vx = line.get("x")
                     if vx and vx > 0:
-                        plot_x = vx if use_ev else 1240.0 / vx
+                        plot_x = vx if use_ev else ev_to_nm(vx)
                         ax.axvline(
                             plot_x,
                             color=line.get("color", "black"),

@@ -9,6 +9,7 @@ import processors.public.colton_math_functions as cmf
 from utils.app_logger import logger # Import the global logger
 from utils.project_manager import ProjectManager
 from processors.base_processor import BaseProcessor
+from utils.constants import nm_to_ev, ev_to_nm
 
 # ──────────────────────────────────────────────────────────────────────────────
 # Colorblind-friendly, high-contrast on white
@@ -66,7 +67,7 @@ class EAProcessor(BaseProcessor):
                 for voltage, voltage_df in voltage_data.items():
                     wavelengths = voltage_df["Digikrom Spectr.:0 (?)"].to_numpy()
                     intensity = voltage_df["X (V) Phased"].to_numpy()
-                    dc_interp = np.interp(wavelengths, wl_dc, int_dc)
+                    dc_interp = self.mask_zero_dc(np.interp(wavelengths, wl_dc, int_dc), "(EA Voltage Series)")
                     ea_vals = cmf.EA(intensity, dc_interp)
                     voltage_label = f"{voltage:g} V"
                     if settings.get("legend_label"):
@@ -102,7 +103,7 @@ class EAProcessor(BaseProcessor):
             wl_ac, int_ac = self.load_raw_data(rel_path)
             if wl_ac is not None:
                 # Interpolate DC onto AC wavelengths
-                int_dc_interp = np.interp(wl_ac, wl_dc, int_dc)
+                int_dc_interp = self.mask_zero_dc(np.interp(wl_ac, wl_dc, int_dc), "(EA Voltage Series)")
                 # Use public math function: EA = -log(1 + AC/DC) * 1000
                 ea_vals = cmf.EA(int_ac, int_dc_interp)
                 
@@ -153,7 +154,8 @@ class EAProcessor(BaseProcessor):
 
         # 4. Normalize (before offset so scale is clean)
         if settings.get("normalize_to_peak"):
-            peak = np.max(np.abs(y))
+            finite = np.abs(y[np.isfinite(y)])  # NaN gaps must not disable normalising
+            peak = finite.max() if finite.size else 0.0
             if peak > 0:
                 y = y / peak
 
@@ -168,7 +170,7 @@ class EAProcessor(BaseProcessor):
         # 6. Convert x to eV  (done last so x limits / labels are set once)
         if settings.get("convert_to_ev"):
             with np.errstate(divide="ignore", invalid="ignore"):
-                x = np.where(x > 0, 1240.0 / x, np.nan)
+                x = nm_to_ev(x)
 
         return x, y
 
@@ -231,7 +233,7 @@ class EAProcessor(BaseProcessor):
                     v_lbl = line.get("label", "")
                     if vx is not None and vx > 0:
                         # Apply unit conversion if necessary (input is now assumed eV)
-                        plot_x = vx if use_ev else 1240.0 / vx
+                        plot_x = vx if use_ev else ev_to_nm(vx)
                         ax.axvline(
                             plot_x,
                             color=line.get("color", "black"),

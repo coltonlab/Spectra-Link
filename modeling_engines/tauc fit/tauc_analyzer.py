@@ -1,5 +1,11 @@
 import sys
 import numpy as np
+from pathlib import Path
+try:
+    from utils.constants import nm_to_ev
+except ModuleNotFoundError:  # run as a standalone script from its own folder
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+    from utils.constants import nm_to_ev
 from scipy.stats import linregress
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
@@ -177,7 +183,7 @@ class TaucApp(QMainWindow):
             self.absorbance = abs_val[valid_idx]
 
             # Convert Wavelength (nm) to Photon Energy h*nu (eV)
-            self.energy = 1239.8419 / self.wavelength
+            self.energy = nm_to_ev(self.wavelength)
 
             # Sort ascending by energy
             sort_idx = np.argsort(self.energy)
