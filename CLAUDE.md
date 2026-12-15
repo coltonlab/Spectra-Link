@@ -13,12 +13,11 @@ We are restructuring it into Spectra-Link 2.0. The target design is in `docs/ARC
 - The repo lives inside OneDrive; if a file is briefly locked, retry rather than working around it.
 - GitHub remote: `SpectraLink` -> https://github.com/coltonlab/Spectra-Link.git
 
-## Current test status (2026-12-15)
+## Current test status (2026-12-15, after Phase 1 items 1-13 and Phase 2)
 
-55 pass, 5 fail. The failures are known and expected until Phase 1 is done:
-- 3 CD/gCD tests: the tests and `circular_dichrosim` encode different calibrations (factor -1.72); gCD tests omit the 32980 factor.
-- `test_derivative_ea_curve_stays_on_same_axes_as_fit`: plot label changed to `EA Data (...)`.
-- `test_power_law_fit_reports_exponent_and_uncertainty`: `cooks_distance` was never implemented.
+165 pass, 3 xfail. The 3 strict xfails are the CD/gCD tests: the tests and `circular_dichrosim` encode different calibrations (factor -1.72), and the gCD tests omit the 32980 factor. They are marked `PENDING_CD_DECISION` (strict) until the lab decides; remove the marker when the agreed formula is in. Phase 1's exit (all tests pass, golden outputs approved by the PI) is still open on this point.
+
+CI (`.github/workflows/ci.yml`) runs on every push: `uv sync --locked`, `ruff check`, a syntax/undefined-name ruff pass over everything, `lint-imports`, `pytest`, on Windows and Ubuntu with Python 3.11 and 3.13. Run the same locally with `uv run ...` (see README, Development).
 
 ## How to work
 

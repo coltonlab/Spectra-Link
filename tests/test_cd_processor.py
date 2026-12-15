@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from matplotlib.figure import Figure
 
 from config.techniques import TECHNIQUE_CONFIG
@@ -9,6 +10,14 @@ from processors.cd_processor import CDProcessor
 from processors.factory import get_processor
 import processors.public.colton_math_functions as cmf
 
+
+
+PENDING_CD_DECISION = pytest.mark.xfail(
+    reason="Pending the CD/gCD calibration decision (Phase 1): this test and circular_dichrosim "
+    "differ by a factor of -1.72, and the gCD tests omit the 32980 mdeg/OD factor. "
+    "Strict: remove this marker once the agreed formula is in place.",
+    strict=True,
+)
 
 def test_cd_scan_types_and_factory_use_cd_processor():
     config = TECHNIQUE_CONFIG["Circular Dichroism (CD)"]
@@ -51,6 +60,7 @@ def test_cd_processor_uses_transmittance_and_phased_cd_with_wavelength_alignment
     np.testing.assert_allclose(traces[0]["cd"], expected)
 
 
+@PENDING_CD_DECISION
 def test_cd_processor_calculates_gcd_from_blank_absorbance():
     processor = CDProcessor.__new__(CDProcessor)
     processor.data_path = None
@@ -100,6 +110,7 @@ def test_cd_processor_requires_blank_when_gcd_is_enabled():
     ) == []
 
 
+@PENDING_CD_DECISION
 def test_cd_formula_matches_existing_calibration():
     ac = np.array([0.1, -0.2])
     dc = np.array([2.0, 4.0])

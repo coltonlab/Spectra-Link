@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 REPO = Path(__file__).resolve().parents[1]
-SOURCE_FOLDERS = ("config", "modeling_engines", "processors", "tests", "ui", "utils")
+SOURCE_FOLDERS = ("config", "modeling_engines", "processors", "src", "tests", "ui", "utils")
 
 
 def project_sources():

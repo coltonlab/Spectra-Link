@@ -1,8 +1,9 @@
-PyQt6
-numpy
-scipy
-pandas
-matplotlib
-requests
-pyqtgraph
-
+# For pip users of the 1.x app: py -m pip install -r requirements.txt
+# pyproject.toml is the source of the dependency list (with uv: uv sync).
+PyQt6>=6.5
+numpy>=1.26
+scipy>=1.11
+pandas>=2.1
+matplotlib>=3.8
+pyqtgraph>=0.13.3
+requests>=2.31

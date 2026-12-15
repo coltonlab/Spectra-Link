@@ -1,10 +1,30 @@
+# Python
 *.pyc
-# /Data/
 __pycache__/
+*.egg-info/
+.venv/
+.ruff_cache/
+.pytest_cache/
+
+# Build output
 build/
 dist/
 *.zip
-.DS_Store
-*.log
-.venv/
+
+# Lab data never goes in git (CLAUDE.md "Raw data is read-only").
+# The 1.x app's portable mode still reads Data/ next to main.py.
+/Data/
+/*.xls
+/*.xlsx
+/*.csv
+
+# Personal files written by the tools
+last_config.json
 logs/
+*.log
+
+# Documents such as theses do not belong in Images/ (it is bundled into the app)
+/Images/*.pdf
+
+# OS
+.DS_Store

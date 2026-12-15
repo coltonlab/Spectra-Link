@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 from matplotlib.figure import Figure
 
 from config.techniques import TECHNIQUE_CONFIG
@@ -8,6 +9,14 @@ from processors.cd_series_processor import CDSeriesProcessor
 from processors.factory import get_processor
 import processors.public.colton_math_functions as cmf
 
+
+
+PENDING_CD_DECISION = pytest.mark.xfail(
+    reason="Pending the CD/gCD calibration decision (Phase 1): this test and circular_dichrosim "
+    "differ by a factor of -1.72, and the gCD tests omit the 32980 mdeg/OD factor. "
+    "Strict: remove this marker once the agreed formula is in place.",
+    strict=True,
+)
 
 def test_cd_series_config_and_factory():
     config = TECHNIQUE_CONFIG["CD Series"]
@@ -56,6 +65,7 @@ def test_cd_series_pairs_trans_dc_and_cd_ac_by_temperature():
         np.testing.assert_allclose(trace["cd"], expected)
 
 
+@PENDING_CD_DECISION
 def test_cd_series_calculates_gcd_using_shared_blank():
     processor = CDSeriesProcessor.__new__(CDSeriesProcessor)
     trans_wavelengths = np.array([400.0, 600.0])

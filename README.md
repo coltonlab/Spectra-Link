@@ -40,7 +40,7 @@ Spectra-Link is built on a modern, responsive stack prioritizing both computatio
 
 ### Prerequisites
 
-Ensure you have Python 3.9 or higher installed on your system. Access to institutional network servers may be required to utilize remote data-fetching features.
+Ensure you have Python 3.11 or higher installed on your system. Access to institutional network servers may be required to utilize remote data-fetching features.
 
 ### Setup Instructions
 
@@ -83,6 +83,37 @@ Use the built-in Connection Manager to map your workspace. You can point the app
 Browse through your hierarchical data structure using the sidebar. Spectra-Link will automatically parse the `metadata.json` files to present clean, readable experiment details.
 4. **Analyze and Compare**
 Push individual runs to the **Analysis Tab** to apply experiment-specific math. Send notable results to the **Comparison Basket** to cross-examine data across multiple trials.
+
+## 🛠 Development
+
+Spectra-Link is being restructured into 2.0 on the `v2-restructure` branch
+(plan: `docs/ARCHITECTURE.md`). The 1.x app (`main.py`, `ui/`, `processors/`, ...)
+keeps working while the new package grows in `src/spectralink/`.
+
+**Setup with uv** (exact versions from `uv.lock`):
+
+```powershell
+py -m pip install uv     # once
+uv sync                  # creates .venv with the app and dev tools
+uv run python main.py    # run the app
+```
+
+**Checks** (the same ones CI runs on every push):
+
+```powershell
+uv run pytest -q                                   # tests
+uv run ruff check                                  # lint (full rules on src/)
+uv run ruff check --isolated --target-version py311 --select E9,F63,F7,F82 --exclude .venv,dist,build,Data .
+uv run lint-imports                                # layer rule: only spectralink.gui imports Qt
+```
+
+**Rules of the road**
+
+- Lab data never goes in git: keep it in `Data\` (ignored) or on the lab server.
+  Small public samples, approved by the PI, go in `examples/`.
+- Physics formulas change only with explicit approval and a hand-calculated test.
+- Every user-visible change, and every change to a physics result, goes in `CHANGELOG.md`.
+- The version string lives only in `src/spectralink/_version.py`.
 
 ## 🧩 Extending the Software
 
