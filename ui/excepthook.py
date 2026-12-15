@@ -2,8 +2,9 @@
 
 Under PyQt6 an unhandled exception in a slot calls ``sys.excepthook``; with
 the default hook PyQt aborts the whole application. Installing this hook logs
-the traceback and shows it in a dialog instead, so the user keeps working and
-can copy the details into a bug report.
+the traceback and shows it in a dialog instead, so the user keeps working.
+The dialog's "Report bug..." button opens the bug-report dialog with the
+traceback filled in (shown, path-redacted, before anything is sent).
 """
 from __future__ import annotations
 
@@ -42,8 +43,29 @@ def handle_uncaught_exception(
             "Unsaved work may be affected; the details below are also in the log file.",
         )
         box.setDetailedText(details)
+        report_button = box.addButton("Report bug...", QMessageBox.ButtonRole.ActionRole)
+        box.addButton(QMessageBox.StandardButton.Close)
         box.exec()
+        if box.clickedButton() is report_button:
+            open_bug_report(details)
     return details
+
+
+def find_main_window():
+    """The app's main window (the top-level widget with a discovery tab), or None."""
+    for widget in QApplication.topLevelWidgets():
+        if hasattr(widget, "discovery_tab"):
+            return widget
+    return None
+
+
+def open_bug_report(error_details: str, modal: bool = True):
+    """Open the bug-report dialog with an error traceback filled in."""
+    from ui.bug_report_dialog import BugReportDialog
+    dialog = BugReportDialog(find_main_window(), error_details=error_details)
+    if modal:
+        dialog.exec()
+    return dialog
 
 
 def install_excepthook() -> None:
