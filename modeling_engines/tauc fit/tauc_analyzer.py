@@ -6,7 +6,12 @@ try:
 except ModuleNotFoundError:  # run as a standalone script from its own folder
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
     from utils.constants import nm_to_ev
-from scipy.stats import linregress
+from modeling_engines.tauc_fit_math import (
+    DEFAULT_MIN_POINTS,
+    find_best_tauc_window,
+    format_eg,
+    tauc_fit,
+)
 from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QPushButton, QFileDialog, QRadioButton, QButtonGroup, QLabel,
@@ -35,6 +40,7 @@ class TaucApp(QMainWindow):
         
         # UI State
         self.transition_exponent = 2.0  # Default: Direct allowed (n=2)
+        self.last_fit = None            # tauc_fit() result: eg, eg_err (eV), slope, intercept, r2, n
 
         self.init_ui()
 
@@ -85,6 +91,7 @@ class TaucApp(QMainWindow):
         min_layout.addWidget(QLabel("E Min:"))
         self.spin_min = QDoubleSpinBox()
         self.spin_min.setRange(0.1, 10.0)
+        self.spin_min.setDecimals(4)
         self.spin_min.setSingleStep(0.02)
         self.spin_min.setValue(2.0)
         self.spin_min.valueChanged.connect(self.on_range_changed)
@@ -96,6 +103,7 @@ class TaucApp(QMainWindow):
         max_layout.addWidget(QLabel("E Max:"))
         self.spin_max = QDoubleSpinBox()
         self.spin_max.setRange(0.1, 10.0)
+        self.spin_max.setDecimals(4)
         self.spin_max.setSingleStep(0.02)
         self.spin_max.setValue(3.0)
         self.spin_max.valueChanged.connect(self.on_range_changed)
@@ -107,6 +115,10 @@ class TaucApp(QMainWindow):
         self.apply_fit_btn.clicked.connect(self.calculate_tauc_fit)
         
         self.auto_fit_btn = QPushButton("Find Best Fit (Auto)")
+        self.auto_fit_btn.setToolTip(
+            f"Tries every window of at least {DEFAULT_MIN_POINTS} consecutive points with a positive slope "
+            "and picks the one with the smallest band-gap uncertainty σ(E_g)."
+        )
         self.auto_fit_btn.setStyleSheet("font-weight: bold; background-color: #e1f5fe;")
         self.auto_fit_btn.clicked.connect(self.find_best_fit)
 
@@ -228,54 +240,37 @@ class TaucApp(QMainWindow):
             QMessageBox.warning(self, "Range Warning", "Selected range contains too few data points.")
             return
 
-        x_fit = self.energy[mask]
-        y_fit = self.tauc_y[mask]
-
-        # Perform linear regression: y = slope * x + intercept
-        res = linregress(x_fit, y_fit)
-        slope, intercept, r_value = res.slope, res.intercept, res.rvalue
-
-        if slope <= 0:
-            self.bandgap_label.setText("E_g: Invalid (Slope ≤ 0)")
-            self.r2_label.setText("R²: N/A")
+        try:
+            result = tauc_fit(self.energy[mask], self.tauc_y[mask])
+        except ValueError as exc:
+            self.bandgap_label.setText("E_g: invalid")
+            self.r2_label.setText(str(exc))
             return
+        self.show_fit(result, e_min, e_max)
 
-        # Band gap is x-intercept where y = 0  =>  E_g = -intercept / slope
-        e_gap = -intercept / slope
-
-        self.bandgap_label.setText(f"E_g: {e_gap:.3f} eV")
-        self.r2_label.setText(f"R² Fit: {r_value**2:.5f}")
-
-        self.plot_tauc(e_min, e_max, slope, intercept, e_gap)
+    def show_fit(self, result, e_min, e_max):
+        """Display a tauc_fit() result: E_g ± σ (eV), R² and the point count."""
+        self.last_fit = result
+        self.bandgap_label.setText(format_eg(result))
+        self.r2_label.setText(f"R² Fit: {result['r2']:.5f}   ({result['n']} points)")
+        self.plot_tauc(e_min, e_max, result["slope"], result["intercept"], result["eg"])
 
     def find_best_fit(self):
-        """Sweeps a sliding energy window across the region to locate the most linear, steepest slope."""
+        """Fit the window with the smallest band-gap uncertainty (see tauc_fit_math)."""
         if self.energy is None:
             return
+        try:
+            result = find_best_tauc_window(self.energy, self.tauc_y)
+        except ValueError as exc:
+            QMessageBox.warning(self, "Auto-fit", str(exc))
+            return
 
-        best_r2 = -1.0
-        best_range = (self.spin_min.value(), self.spin_max.value())
-        
-        # Test window sizes between 0.15 eV and 0.5 eV
-        n_points = len(self.energy)
-        window_sizes = [int(n_points * pct) for pct in [0.05, 0.08, 0.10, 0.15]]
-
-        for w in window_sizes:
-            if w < 4:
-                continue
-            for i in range(0, n_points - w):
-                x_sub = self.energy[i : i + w]
-                y_sub = self.tauc_y[i : i + w]
-
-                res = linregress(x_sub, y_sub)
-                if res.slope > 0 and res.rvalue**2 > best_r2:
-                    best_r2 = res.rvalue**2
-                    best_range = (x_sub[0], x_sub[-1])
-
-        # Set sliders to the optimal window found
-        self.spin_min.setValue(best_range[0])
-        self.spin_max.setValue(best_range[1])
-        self.calculate_tauc_fit()
+        # Show the chosen window on the spin boxes without triggering a refit.
+        for spin, value in ((self.spin_min, result["e_min"]), (self.spin_max, result["e_max"])):
+            spin.blockSignals(True)
+            spin.setValue(value)
+            spin.blockSignals(False)
+        self.show_fit(result, result["e_min"], result["e_max"])
 
     # -------------------------------------------------------------------------
     # Matplotlib Rendering
@@ -311,9 +306,10 @@ class TaucApp(QMainWindow):
         x_extrap = np.linspace(e_gap * 0.95, e_max * 1.05, 100)
         y_extrap = slope * x_extrap + intercept
         
+        fit_label = format_eg(self.last_fit) if getattr(self, "last_fit", None) else f"E_g: {e_gap:.3f} eV"
         self.ax_tauc.plot(
             x_extrap, y_extrap, 'r--', lw=2,
-            label=f'Linear Fit (E_g = {e_gap:.3f} eV)'
+            label=f'Linear Fit ({fit_label})'
         )
 
         # Highlight Range Region Bars

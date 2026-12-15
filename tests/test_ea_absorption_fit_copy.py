@@ -167,6 +167,15 @@ def test_derivative_ea_curve_stays_on_same_axes_as_fit():
     assert any(line.get_label() == "Section-Weighted Derivative" for line in dashboard.canvas.axes.get_lines())
 
 
+def _fake_least_squares_result(func, x):
+    """What scipy's least_squares returns: x, success, fun (residuals) and jac."""
+    x = np.asarray(x, dtype=float)
+    fun = func(x)
+    step = 1e-6
+    jac = np.column_stack([(func(x + step * np.eye(x.size)[i]) - fun) / step for i in range(x.size)])
+    return type("Result", (), {"x": x, "success": True, "fun": fun, "jac": jac})()
+
+
 def test_global_fit_applies_separate_abs_and_ea_weights():
     app = QApplication.instance() or QApplication([])
     dashboard = EAAbsorptionFitterDashboard()
@@ -191,7 +200,7 @@ def test_global_fit_applies_separate_abs_and_ea_weights():
     def fake_least_squares(func, x0, bounds, method, max_nfev):
         residuals = func(np.asarray(x0, dtype=float))
         seen["residuals"] = residuals.copy()
-        return type("Result", (), {"x": np.asarray(x0, dtype=float), "success": True})()
+        return _fake_least_squares_result(func, x0)
 
     with patch("scipy.optimize.least_squares", side_effect=fake_least_squares):
         dashboard.execute_global_fit()
@@ -218,9 +227,10 @@ def test_global_fit_optimizes_absorption_and_ea_together():
     dashboard.set_val(dashboard.bandgap_sections[0]["amp"], 1.0)
     dashboard.set_val(dashboard.bandgap_sections[0]["eg"], 2.5)
 
-    with patch("scipy.optimize.least_squares") as mock_least_squares:
-        mock_least_squares.return_value.x = np.array([1.5, 2.6], dtype=float)
-        mock_least_squares.return_value.success = True
+    def fake_least_squares(func, x0, **kwargs):
+        return _fake_least_squares_result(func, [1.5, 2.6])
+
+    with patch("scipy.optimize.least_squares", side_effect=fake_least_squares) as mock_least_squares:
         dashboard.execute_global_fit()
 
     assert mock_least_squares.called

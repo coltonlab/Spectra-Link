@@ -26,6 +26,16 @@ def _skewed_gaussian(x, amplitude, center, sigma, skew, baseline):
 class PeakFit:
     model: str
     parameters: np.ndarray
+    covariance: np.ndarray | None = None   # from curve_fit; None if not available
+
+    @property
+    def stderr(self) -> np.ndarray:
+        """1-sigma standard errors of the parameters (NaN where not estimable)."""
+        if self.covariance is None:
+            return np.full(len(self.parameters), np.nan)
+        var = np.diag(np.asarray(self.covariance, dtype=float)).copy()
+        var[~np.isfinite(var) | (var < 0)] = np.nan
+        return np.sqrt(var)
 
     def evaluate(self, x):
         x = np.asarray(x, dtype=float)
@@ -38,6 +48,11 @@ class PeakFit:
     @property
     def width(self) -> float:
         return float(self.parameters[2])
+
+    @property
+    def width_err(self) -> float:
+        """Standard error of the width (sigma) parameter, same units as x."""
+        return float(self.stderr[2])
 
 
 def fit_peak_profile(x, y, model="gaussian") -> PeakFit | None:
@@ -89,7 +104,7 @@ def fit_peak_profile(x, y, model="gaussian") -> PeakFit | None:
         upper = (np.inf, x_max, np.inf, 10.0, np.inf)
 
     try:
-        parameters, _ = curve_fit(
+        parameters, covariance = curve_fit(
             profile,
             x,
             y,
@@ -102,4 +117,4 @@ def fit_peak_profile(x, y, model="gaussian") -> PeakFit | None:
 
     if not np.all(np.isfinite(parameters)):
         return None
-    return PeakFit(model, parameters)
+    return PeakFit(model, parameters, covariance)

@@ -16,6 +16,11 @@ except (ImportError, ModuleNotFoundError):
 from processors.public.colton_math_functions import FK_fit
 from utils.app_logger import logger
 
+FK_UNDER_CONSTRUCTION = (
+    "Under construction: this Franz-Keldysh method is a work in progress."
+)
+
+
 class FKModelingDashboard(BaseModelingDashboard):
     """
     Franz-Keldysh Analysis Dashboard.
@@ -64,6 +69,10 @@ class FKModelingDashboard(BaseModelingDashboard):
         controls.setAlignment(Qt.AlignmentFlag.AlignTop)
         
         controls.addWidget(QLabel("<b>FK ANALYSIS CONTROLS</b>"))
+        self.lbl_under_construction = QLabel(FK_UNDER_CONSTRUCTION)
+        self.lbl_under_construction.setWordWrap(True)
+        self.lbl_under_construction.setStyleSheet("background-color: #fff3cd; color: #664d03; border: 1px solid #ffda6a; padding: 6px;")
+        controls.addWidget(self.lbl_under_construction)
         controls.addSpacing(10)
         
         self.btn_fit = QPushButton("🚀 Run Derivative Fit")

@@ -10,6 +10,12 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
 
+
+# Energies are in eV; their uncertainties are entered, shown and exported in meV.
+MEV_PER_EV = 1000.0
+TABLE_HEADERS = ["T (K)", "Eg (eV)", "dEg (meV)", "Eex (eV)", "dEex (meV)"]
+CSV_HEADER = ["Temperature(K)", "Eg(eV)", "Eg_err(meV)", "Eex(eV)", "Eex_err(meV)"]
+
 class ScientificPlotter(QMainWindow):
     def __init__(self):
         super().__init__()
@@ -58,15 +64,15 @@ class ScientificPlotter(QMainWindow):
         
         self.input_t.setPlaceholderText("e.g., 10")
         self.input_eg.setPlaceholderText("e.g., 1.52")
-        self.input_eg_err.setPlaceholderText("e.g., 0.01")
+        self.input_eg_err.setPlaceholderText("meV, e.g., 5")
         self.input_ex.setPlaceholderText("e.g., 1.48")
-        self.input_ex_err.setPlaceholderText("e.g., 0.01")
+        self.input_ex_err.setPlaceholderText("meV, e.g., 5")
 
         form_layout.addRow("Temperature (K):", self.input_t)
         form_layout.addRow("Band Gap (eV):", self.input_eg)
-        form_layout.addRow("Band Gap Unc.:", self.input_eg_err)
+        form_layout.addRow("Band Gap Unc. (meV):", self.input_eg_err)
         form_layout.addRow("Exciton Peak (eV):", self.input_ex)
-        form_layout.addRow("Exciton Unc.:", self.input_ex_err)
+        form_layout.addRow("Exciton Unc. (meV):", self.input_ex_err)
         
         right_layout.addLayout(form_layout)
 
@@ -77,7 +83,7 @@ class ScientificPlotter(QMainWindow):
 
         # Data Preview Table
         self.data_table = QTableWidget(0, 5)
-        self.data_table.setHorizontalHeaderLabels(["T", "Eg", "dEg", "Eex", "dEex"])
+        self.data_table.setHorizontalHeaderLabels(TABLE_HEADERS)
         self.data_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self.data_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         right_layout.addWidget(self.data_table)
@@ -125,6 +131,7 @@ class ScientificPlotter(QMainWindow):
         layout.addWidget(line)
 
     def append_data(self, t, eg, eg_err, ex, ex_err):
+        """t in K, eg and ex in eV, eg_err and ex_err in meV."""
         self.temperatures.append(t)
         self.e_gap.append(eg)
         self.e_gap_err.append(eg_err)
@@ -135,9 +142,9 @@ class ScientificPlotter(QMainWindow):
         self.data_table.insertRow(row)
         self.data_table.setItem(row, 0, QTableWidgetItem(f"{t:.2f}"))
         self.data_table.setItem(row, 1, QTableWidgetItem(f"{eg:.4f}"))
-        self.data_table.setItem(row, 2, QTableWidgetItem(f"{eg_err:.4f}"))
+        self.data_table.setItem(row, 2, QTableWidgetItem(f"{eg_err:.3g}"))
         self.data_table.setItem(row, 3, QTableWidgetItem(f"{ex:.4f}"))
-        self.data_table.setItem(row, 4, QTableWidgetItem(f"{ex_err:.4f}"))
+        self.data_table.setItem(row, 4, QTableWidgetItem(f"{ex_err:.3g}"))
 
     def add_manual_data_point(self):
         try:
@@ -195,7 +202,7 @@ class ScientificPlotter(QMainWindow):
                     self.update_plot()
                     QMessageBox.information(self, "Success", f"Successfully loaded {success_count} data points.")
                 else:
-                    QMessageBox.warning(self, "Format Error", "No valid data found. Ensure your CSV has 5 columns of numbers (T, Eg, dEg, Eex, dEex).")
+                    QMessageBox.warning(self, "Format Error", "No valid data found. Ensure your CSV has 5 columns of numbers: T (K), Eg (eV), dEg (meV), Eex (eV), dEex (meV).")
                     
         except Exception as e:
             QMessageBox.critical(self, "Error Loading File", f"An error occurred: {str(e)}")
@@ -212,7 +219,7 @@ class ScientificPlotter(QMainWindow):
         try:
             with open(file_name, 'w', newline='', encoding='utf-8') as f:
                 writer = csv.writer(f)
-                writer.writerow(["Temperature(K)", "Eg(eV)", "Eg_err", "Eex(eV)", "Eex_err"])
+                writer.writerow(CSV_HEADER)
                 for i in range(len(self.temperatures)):
                     writer.writerow([
                         self.temperatures[i], 
@@ -241,9 +248,10 @@ class ScientificPlotter(QMainWindow):
             sort_idx = np.argsort(self.temperatures)
             t = np.array(self.temperatures)[sort_idx]
             eg = np.array(self.e_gap)[sort_idx]
-            deg = np.array(self.e_gap_err)[sort_idx]/1000
+            # Uncertainties are entered in meV; the energies are in eV.
+            deg = np.array(self.e_gap_err)[sort_idx] / MEV_PER_EV
             ex = np.array(self.e_ex)[sort_idx]
-            dex = np.array(self.e_ex_err)[sort_idx]/1000
+            dex = np.array(self.e_ex_err)[sort_idx] / MEV_PER_EV
 
             marker_style = dict(fmt='o', capsize=3, elinewidth=1.5, markersize=6)
 

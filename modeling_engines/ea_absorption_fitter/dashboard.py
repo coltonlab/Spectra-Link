@@ -23,6 +23,17 @@ from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as Navigatio
 from matplotlib.figure import Figure
 
 from modeling_engines.base_modeling_dashboard import BaseModelingDashboard
+from modeling_engines.fit_params import (
+    bind_param_row,
+    check_initial_guess,
+    covariance_from_least_squares,
+    describe_fit_quality,
+    fit_record,
+    format_value,
+    param_stderr,
+    param_value,
+    set_param_value,
+)
 from modeling_engines.ea_absorption_fitter.math import (
     asymmetric_exciton,
     evaluate_total_model,
@@ -59,6 +70,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
 
         self.slider_registry = {}
         self.undo_stack = []
+        self.last_fit = None   # fit_record() of the last fit, saved with the experiment
         self.build_ui()
 
     def build_ui(self):
@@ -221,11 +233,13 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
         slider.setRange(s_min, s_max)
         slider.setValue(s_init)
 
-        val_lbl = QLabel(f"{s_init * scale:.3f}")
-        val_lbl.setMinimumWidth(50)
+        val_lbl = QLabel()
+        val_lbl.setMinimumWidth(110)
         lock_cb = QCheckBox("Lock")
 
-        slider.valueChanged.connect(lambda v, l=val_lbl, sc=scale: l.setText(f"{v * sc:.3f}"))
+        d = {"slider": slider, "scale": scale, "label": val_lbl, "lock": lock_cb}
+        # The exact value lives in d["value"]; bind before connecting update_plots.
+        bind_param_row(d, s_init * scale, name=label_text.rstrip(":"))
         slider.valueChanged.connect(self.update_plots)
         lock_cb.toggled.connect(self.update_plots)
 
@@ -233,7 +247,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
         row.addWidget(val_lbl)
         row.addWidget(lock_cb)
         parent_layout.addLayout(row)
-        return {"slider": slider, "scale": scale, "label": val_lbl, "lock": lock_cb}
+        return d
 
     def capture_bandgap_state(self):
         state = []
@@ -242,6 +256,10 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 "enabled": section["group"].isChecked(),
                 "values": {
                     key: self.get_val(section[key])
+                    for key in ("m", "b", "amp", "eg", "dx")
+                },
+                "errors": {
+                    key: param_stderr(section[key])
                     for key in ("m", "b", "amp", "eg", "dx")
                 },
                 "locks": {
@@ -261,6 +279,10 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                     key: self.get_val(section[key])
                     for key in ("amp", "cen", "wid", "eta", "asym")
                 },
+                "errors": {
+                    key: param_stderr(section[key])
+                    for key in ("amp", "cen", "wid", "eta", "asym")
+                },
                 "locks": {
                     key: section[key]["lock"].isChecked()
                     for key in ("amp", "cen", "wid", "eta", "asym")
@@ -273,9 +295,10 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
         for idx, section_state in enumerate(state[:len(self.bandgap_sections)]):
             section = self.bandgap_sections[idx]
             section["group"].setChecked(section_state.get("enabled", True))
+            errors = section_state.get("errors") or {}
             for key, value in section_state.get("values", {}).items():
                 if key in section:
-                    self.set_val(section[key], value)
+                    self.set_val(section[key], value, errors.get(key))
             for key, is_locked in section_state.get("locks", {}).items():
                 if key in section:
                     section[key]["lock"].setChecked(is_locked)
@@ -284,9 +307,10 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
         for idx, section_state in enumerate(state[:len(self.exciton_sections)]):
             section = self.exciton_sections[idx]
             section["group"].setChecked(section_state.get("enabled", True))
+            errors = section_state.get("errors") or {}
             for key, value in section_state.get("values", {}).items():
                 if key in section:
-                    self.set_val(section[key], value)
+                    self.set_val(section[key], value, errors.get(key))
             for key, is_locked in section_state.get("locks", {}).items():
                 if key in section:
                     section[key]["lock"].setChecked(is_locked)
@@ -314,14 +338,15 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 "b": self.create_slider_row(layout, "Intercept (b):", -500, 500, 40 if idx == 0 else 30, 0.01),
                 "amp": self.create_slider_row(layout, "Gap Step Amp:", 0, 400, 80 if idx == 0 else 50, 0.01),
                 "eg": self.create_slider_row(layout, "Bandgap Eg (eV):", 1500, 4000, 2830 if idx == 0 else 2800 + idx * 50, 0.001),
-                "dx": self.create_slider_row(layout, "Step Curve (dx):", 1, 300, 20 if idx == 0 else 15, 0.001),
+                "dx": self.create_slider_row(layout, "Step Curve (dx):", 2, 300, 20 if idx == 0 else 15, 0.001),
             }
             section["m"]["lock"].setChecked(True)
             if idx < len(saved_state):
                 section["group"].setChecked(saved_state[idx].get("enabled", True))
+                errors = saved_state[idx].get("errors") or {}
                 for key, value in saved_state[idx].get("values", {}).items():
                     if key in section:
-                        self.set_val(section[key], value)
+                        self.set_val(section[key], value, errors.get(key))
             group.setLayout(layout)
             self.bandgap_sections_layout.addWidget(group)
             self.bandgap_sections.append(section)
@@ -358,16 +383,17 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 "group": group,
                 "amp": self.create_slider_row(layout, "Amplitude:", 0, 500, 120 if idx == 0 else 40, 0.01),
                 "cen": self.create_slider_row(layout, "Center (eV):", 1000, 4000, 2560 if idx == 0 else 2600 + idx * 40, 0.001),
-                "wid": self.create_slider_row(layout, "Total Width:", 1, 200, 15 if idx == 0 else 20, 0.001),
+                "wid": self.create_slider_row(layout, "Total Width:", 2, 200, 15 if idx == 0 else 20, 0.001),
                 "eta": self.create_slider_row(layout, "Lorentz Mix (η):", 0, 100, 20 if idx == 0 else 50, 0.01),
                 "asym": self.create_slider_row(layout, "Asymmetry Ratio:", -100, 100, 0, 0.01),
             }
             section["asym"]["lock"].setChecked(True)
             if idx < len(saved_state):
                 section["group"].setChecked(saved_state[idx].get("enabled", idx == 0))
+                errors = saved_state[idx].get("errors") or {}
                 for key, value in saved_state[idx].get("values", {}).items():
                     if key in section:
-                        self.set_val(section[key], value)
+                        self.set_val(section[key], value, errors.get(key))
             group.setLayout(layout)
             self.exciton_sections_layout.addWidget(group)
             self.exciton_sections.append(section)
@@ -394,13 +420,45 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
         self.update_plots()
 
     def get_val(self, d):
-        return d["slider"].value() * d["scale"]
+        return param_value(d)
 
-    def set_val(self, d, val):
-        d["slider"].blockSignals(True)
-        d["slider"].setValue(int(round(val / d["scale"])))
-        d["label"].setText(f"{val:.3f}")
-        d["slider"].blockSignals(False)
+    def set_val(self, d, val, stderr=None):
+        set_param_value(d, val, stderr)
+
+    # Derivative weights are dimensionless multipliers of normalised derivative curves.
+    DERIV_WEIGHT_BOUNDS = (-2000.0, 2000.0)
+
+    PARAM_DISPLAY = {
+        "m": "slope m", "b": "intercept b", "amp": "amplitude", "eg": "E_g (eV)",
+        "dx": "step width dx (eV)", "cen": "center (eV)", "wid": "width (eV)",
+        "eta": "Lorentz mix η", "asym": "asymmetry ratio",
+    }
+
+    @staticmethod
+    def fit_bounds(min_e, max_e):
+        """(lower, upper) fit bounds per section parameter; energies and widths in eV."""
+        return {
+            "m": (-10, 10), "b": (-5, 5), "amp": (0, np.inf), "eg": (min_e, max_e), "dx": (0.002, 0.3),
+            "cen": (min_e, max_e), "wid": (0.002, 0.4), "eta": (0.0, 1.0), "asym": (-1.0, 1.0),
+        }
+
+    @classmethod
+    def param_display_name(cls, key):
+        """'bandgap_0_eg' -> 'Bandgap 1 E_g (eV)'; 'deriv_exciton_1_2nd' -> 'Exciton 2 2nd-derivative weight'."""
+        parts = key.split("_")
+        if parts[0] == "deriv":
+            return f"{parts[1].capitalize()} {int(parts[2]) + 1} {parts[3]}-derivative weight"
+        name = "_".join(parts[2:])
+        return f"{parts[0].capitalize()} {int(parts[1]) + 1} {cls.PARAM_DISPLAY.get(name, name)}"
+
+    def _fit_summary(self, title):
+        record = self.last_fit
+        lines = [f"<b>{title}</b> (± = 1σ standard error from the fit covariance):"]
+        for key, value, err in zip(record["names"], record["values"], record["stderr"]):
+            text = format_value(value, err, digits=4) if err is not None else f"{value:.4f} ± n/a"
+            lines.append(f"{self.param_display_name(key)} = {text}")
+        lines.append(describe_fit_quality(record))
+        return "<br>".join(lines)
 
     def _rebuild_derivative_section_controls(self):
         if not hasattr(self, "deriv_section_layout"):
@@ -475,15 +533,18 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
             out = []
             for section in sections:
                 values = {}
+                errors = {}
                 locks = {}
                 for key in section.keys():
                     if key == "group":
                         continue
                     values[key] = self.get_val(section[key])
+                    errors[key] = param_stderr(section[key])
                     locks[key] = section[key]["lock"].isChecked()
                 out.append({
                     "enabled": section["group"].isChecked(),
                     "values": values,
+                    "errors": errors,
                     "locks": locks,
                 })
             return out
@@ -498,6 +559,10 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                     order: self.get_val(control)
                     for order, control in entry["scales"].items()
                 },
+                "weight_errors": {
+                    order: param_stderr(control)
+                    for order, control in entry["scales"].items()
+                },
             })
 
         return {
@@ -510,6 +575,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
             "derivative_sections": derivative_sections,
             "selected_ea_voltage": self.ea_voltage_combo.currentText() if hasattr(self, "ea_voltage_combo") else "",
             "plot_mode": self.plot_mode,
+            "last_fit": self.last_fit,
         }
 
     def restore_state_snapshot(self, state):
@@ -528,9 +594,10 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
         for idx, section_state in enumerate(state.get("bandgaps", [])[:len(self.bandgap_sections)]):
             section = self.bandgap_sections[idx]
             self._set_group_checked(section["group"], section_state.get("enabled", True))
+            errors = section_state.get("errors") or {}
             for key, value in section_state.get("values", {}).items():
                 if key in section:
-                    self.set_val(section[key], value)
+                    self.set_val(section[key], value, errors.get(key))
             for key, is_locked in section_state.get("locks", {}).items():
                 if key in section:
                     section[key]["lock"].setChecked(is_locked)
@@ -538,9 +605,10 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
         for idx, section_state in enumerate(state.get("excitons", [])[:len(self.exciton_sections)]):
             section = self.exciton_sections[idx]
             self._set_group_checked(section["group"], section_state.get("enabled", True))
+            errors = section_state.get("errors") or {}
             for key, value in section_state.get("values", {}).items():
                 if key in section:
-                    self.set_val(section[key], value)
+                    self.set_val(section[key], value, errors.get(key))
             for key, is_locked in section_state.get("locks", {}).items():
                 if key in section:
                     section[key]["lock"].setChecked(is_locked)
@@ -559,7 +627,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 controls = self._get_derivative_section_values(kind, idx)
                 for order, value in weights.items():
                     if order in controls:
-                        self.set_val(controls[order], float(value))
+                        self.set_val(controls[order], float(value), (entry.get("weight_errors") or {}).get(order))
                 for item in self.deriv_section_controls:
                     if item["type"] == kind and item["index"] == idx:
                         item["widget"].setChecked(bool(entry.get("enabled", item["widget"].isChecked())))
@@ -568,7 +636,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 controls = self._get_derivative_section_values(kind, idx)
                 for order, value in weights.items():
                     if order in controls:
-                        self.set_val(controls[order], float(value))
+                        self.set_val(controls[order], float(value), (entry.get("weight_errors") or {}).get(order))
                 for item in self.deriv_section_controls:
                     if item["type"] == kind and item["index"] == idx:
                         item["widget"].setChecked(bool(entry.get("enabled", item["widget"].isChecked())))
@@ -585,6 +653,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
             self.plot_mode = requested_mode
             self.btn_toggle_plot.setText("Switch to Standard Plot" if requested_mode == "derivatives" else "Toggle Derivative Plot")
         self._apply_plot_mode_visibility()
+        self.last_fit = state.get("last_fit")
 
         self.update_plots()
 
@@ -623,6 +692,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 "amp": self.get_val(section["amp"]),
                 "eg": self.get_val(section["eg"]),
                 "dx": self.get_val(section["dx"]),
+                "errors": {key: param_stderr(section[key]) for key in ("m", "b", "amp", "eg", "dx")},
                 "locks": {
                     "m": section["m"]["lock"].isChecked(),
                     "b": section["b"]["lock"].isChecked(),
@@ -641,6 +711,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 "wid": self.get_val(section["wid"]),
                 "eta": self.get_val(section["eta"]),
                 "asym": self.get_val(section["asym"]),
+                "errors": {key: param_stderr(section[key]) for key in ("amp", "cen", "wid", "eta", "asym")},
                 "locks": {
                     "amp": section["amp"]["lock"].isChecked(),
                     "cen": section["cen"]["lock"].isChecked(),
@@ -658,6 +729,10 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 "enabled": entry["widget"].isChecked(),
                 "weights": {
                     order: self.get_val(control)
+                    for order, control in entry["scales"].items()
+                },
+                "weight_errors": {
+                    order: param_stderr(control)
                     for order, control in entry["scales"].items()
                 },
             })
@@ -701,9 +776,10 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
             values = section_state.get("values", section_state)
             locks = section_state.get("locks", {})
             self._set_group_checked(section["group"], section_state.get("enabled", True))
+            errors = section_state.get("errors") or {}
             for key, value in values.items():
                 if key in section:
-                    self.set_val(section[key], value)
+                    self.set_val(section[key], value, errors.get(key))
             for key, is_locked in locks.items():
                 if key in section:
                     section[key]["lock"].setChecked(bool(is_locked))
@@ -713,9 +789,10 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
             values = section_state.get("values", section_state)
             locks = section_state.get("locks", {})
             self._set_group_checked(section["group"], section_state.get("enabled", True))
+            errors = section_state.get("errors") or {}
             for key, value in values.items():
                 if key in section:
-                    self.set_val(section[key], value)
+                    self.set_val(section[key], value, errors.get(key))
             for key, is_locked in locks.items():
                 if key in section:
                     section[key]["lock"].setChecked(bool(is_locked))
@@ -735,7 +812,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 controls = self._get_derivative_section_values(kind, idx)
                 for order, value in weights.items():
                     if order in controls:
-                        self.set_val(controls[order], float(value))
+                        self.set_val(controls[order], float(value), (entry.get("weight_errors") or {}).get(order))
                 for item in self.deriv_section_controls:
                     if item["type"] == kind and item["index"] == idx:
                         item["widget"].setChecked(bool(entry.get("enabled", item["widget"].isChecked())))
@@ -744,7 +821,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 controls = self._get_derivative_section_values(kind, idx)
                 for order, value in weights.items():
                     if order in controls:
-                        self.set_val(controls[order], float(value))
+                        self.set_val(controls[order], float(value), (entry.get("weight_errors") or {}).get(order))
                 for item in self.deriv_section_controls:
                     if item["type"] == kind and item["index"] == idx:
                         item["widget"].setChecked(bool(entry.get("enabled", item["widget"].isChecked())))
@@ -867,6 +944,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
     def set_active_data(self, x_data: np.ndarray, y_data: np.ndarray, metadata_dict: dict):
         self._is_loading = True
         self.metadata = metadata_dict
+        self.last_fit = None
         self.ea_x_data = x_data
         self.ea_y_data = y_data
 
@@ -909,6 +987,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
             if "max_e" in saved_data:
                 self.spin_max_e.setValue(saved_data["max_e"])
 
+            self.last_fit = saved_data.get("last_fit")
             saved_params = saved_data.get("params")
             if isinstance(saved_params, dict):
                 bandgaps = saved_params.get("bandgaps", [])
@@ -925,7 +1004,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                         group.setChecked(section.get("enabled", True))
                         for key, widget_key in (("m", "m"), ("b", "b"), ("amp", "amp"), ("eg", "eg"), ("dx", "dx")):
                             if key in section and widget_key in self.bandgap_sections[idx]:
-                                self.set_val(self.bandgap_sections[idx][widget_key], section[key])
+                                self.set_val(self.bandgap_sections[idx][widget_key], section[key], (section.get("errors") or {}).get(key))
                             if "locks" in section and key in section["locks"] and widget_key in self.bandgap_sections[idx]:
                                 self.bandgap_sections[idx][widget_key]["lock"].setChecked(section["locks"][key])
                 for idx, section in enumerate(excitons[: self.exciton_count_spin.value()]):
@@ -934,7 +1013,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                         group.setChecked(section.get("enabled", True))
                         for key, widget_key in (("amp", "amp"), ("cen", "cen"), ("wid", "wid"), ("eta", "eta"), ("asym", "asym")):
                             if key in section and widget_key in self.exciton_sections[idx]:
-                                self.set_val(self.exciton_sections[idx][widget_key], section[key])
+                                self.set_val(self.exciton_sections[idx][widget_key], section[key], (section.get("errors") or {}).get(key))
                             if "locks" in section and key in section["locks"] and widget_key in self.exciton_sections[idx]:
                                 self.exciton_sections[idx][widget_key]["lock"].setChecked(section["locks"][key])
 
@@ -951,7 +1030,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                         controls = self._get_derivative_section_values(kind, idx)
                         for order, value in weights.items():
                             if order in controls:
-                                self.set_val(controls[order], float(value))
+                                self.set_val(controls[order], float(value), (entry.get("weight_errors") or {}).get(order))
                         for item in self.deriv_section_controls:
                             if item["type"] == kind and item["index"] == idx:
                                 item["widget"].setChecked(bool(entry.get("enabled", True)))
@@ -960,7 +1039,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                         controls = self._get_derivative_section_values(kind, idx)
                         for order, value in weights.items():
                             if order in controls:
-                                self.set_val(controls[order], float(value))
+                                self.set_val(controls[order], float(value), (entry.get("weight_errors") or {}).get(order))
                         for item in self.deriv_section_controls:
                             if item["type"] == kind and item["index"] == idx:
                                 item["widget"].setChecked(bool(entry.get("enabled", True)))
@@ -1099,17 +1178,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
 
     def _collect_global_fit_slots(self):
         free_slots, fixed_values, bounds_low, bounds_high = [], {}, [], []
-        bounds = {
-            "m": (-10, 10),
-            "b": (-5, 5),
-            "amp": (0, np.inf),
-            "eg": (self.spin_min_e.value(), self.spin_max_e.value()),
-            "dx": (0.002, 0.3),
-            "cen": (self.spin_min_e.value(), self.spin_max_e.value()),
-            "wid": (0.002, 0.4),
-            "eta": (0.0, 1.0),
-            "asym": (-1.0, 1.0),
-        }
+        bounds = self.fit_bounds(self.spin_min_e.value(), self.spin_max_e.value())
 
         for idx, section in enumerate(self.bandgap_sections):
             if not self._group_is_checked(section["group"], True):
@@ -1146,15 +1215,17 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 if widget["lock"].isChecked():
                     fixed_values[key] = self.get_val(widget)
                 else:
-                    free_slots.append({"key": key, "widget": widget, "bounds": (-2000, 2000)})
-                    bounds_low.append(-2000)
-                    bounds_high.append(2000)
+                    free_slots.append({"key": key, "widget": widget, "bounds": self.DERIV_WEIGHT_BOUNDS})
+                    bounds_low.append(self.DERIV_WEIGHT_BOUNDS[0])
+                    bounds_high.append(self.DERIV_WEIGHT_BOUNDS[1])
 
         return free_slots, fixed_values, bounds_low, bounds_high
 
-    def _apply_global_fit_result(self, free_slots, result_x):
-        for slot, value in zip(free_slots, result_x):
-            self.set_val(slot["widget"], float(value))
+    def _apply_global_fit_result(self, free_slots, result_x, stderr=None):
+        if stderr is None:
+            stderr = [None] * len(free_slots)
+        for slot, value, err in zip(free_slots, result_x, stderr):
+            self.set_val(slot["widget"], float(value), err)
 
     def _get_global_fit_weights(self):
         abs_weight = float(self.global_abs_weight.value()) if hasattr(self, "global_abs_weight") else 1.0
@@ -1306,7 +1377,8 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
         self.metadata["analysis_settings"]["ea_absorption_fitter_data"] = {
             "min_e": self.spin_min_e.value(),
             "max_e": self.spin_max_e.value(),
-            "params": self.gather_all_parameters()
+            "params": self.gather_all_parameters(),
+            "last_fit": self.last_fit,
         }
 
         try:
@@ -1380,6 +1452,8 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
             return np.concatenate([abs_residual, ea_residual])
 
         try:
+            check_initial_guess([self.param_display_name(slot["key"]) for slot in free_slots],
+                                p0, bounds_low, bounds_high)
             from scipy.optimize import least_squares
             result = least_squares(
                 residuals_for_global_fit,
@@ -1392,10 +1466,18 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 self.lbl_results.setText("<b>Global optimization</b> did not converge. Try loosening the fit range or unlocking more parameters.")
                 return
 
-            self._apply_global_fit_result(free_slots, result.x)
-            self.lbl_results.setText(
-                f"<b>Global optimization complete.</b> ABS weight={abs_weight:.3f}, EA weight={ea_weight:.3f}; only unlocked parameters were adjusted."
+            # Residuals are scaled by the data maxima and sqrt(weights); the covariance
+            # uses their own variance (as curve_fit does), so the scaling cancels.
+            self.last_fit = fit_record(
+                [slot["key"] for slot in free_slots], result.x, covariance_from_least_squares(result),
+                result.fun, bounds_low, bounds_high,
+                method="scipy.optimize.least_squares (trf), global ABS + EA",
             )
+            self.last_fit["weights"] = {"abs": abs_weight, "ea": ea_weight}
+            self._apply_global_fit_result(free_slots, result.x, self.last_fit["stderr"])
+            self.lbl_results.setText(self._fit_summary(
+                f"Global optimization complete (ABS weight={abs_weight:.3f}, EA weight={ea_weight:.3f})"
+            ))
             self.update_plots()
             return
         except Exception as exc:
@@ -1479,6 +1561,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 return None
 
             free_slots = []
+            free_widgets = []
             fixed_values = {}
             p0 = []
             for entry in enabled_entries:
@@ -1489,13 +1572,15 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                         fixed_values[slot] = value
                     else:
                         free_slots.append(slot)
+                        free_widgets.append(entry["scales"][order])
                         p0.append(value)
 
             if not free_slots:
                 self.lbl_results.setText("Optimization Aborted: All derivative weights are locked.")
                 return
 
-            bounds = ([-2000] * len(p0), [2000] * len(p0))
+            bounds = ([self.DERIV_WEIGHT_BOUNDS[0]] * len(p0), [self.DERIV_WEIGHT_BOUNDS[1]] * len(p0))
+            slot_names = [f"deriv_{kind}_{index}_{order}" for kind, index, order in free_slots]
 
             def derivative_target(x, *args):
                 values = dict(fixed_values)
@@ -1515,14 +1600,14 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                 return combined
 
             try:
-                popt, _ = curve_fit(derivative_target, x_fit, y_fit, p0=p0, bounds=bounds)
-                free_iter = iter(popt)
-                for entry in enabled_entries:
-                    for order in ("0th", "1st", "2nd"):
-                        if entry["scales"][order]["lock"].isChecked():
-                            continue
-                        self.set_val(entry["scales"][order], next(free_iter))
-                self.lbl_results.setText("<b>Derivative fit complete.</b> The enabled section derivative weights were optimized.")
+                check_initial_guess([self.param_display_name(n) for n in slot_names], p0, bounds[0], bounds[1])
+                popt, pcov = curve_fit(derivative_target, x_fit, y_fit, p0=p0, bounds=bounds)
+                residuals = y_fit - derivative_target(x_fit, *popt)
+                self.last_fit = fit_record(slot_names, popt, pcov, residuals, bounds[0], bounds[1],
+                                           method="scipy.optimize.curve_fit (trf), derivative weights")
+                for widget, value, err in zip(free_widgets, popt, self.last_fit["stderr"]):
+                    self.set_val(widget, value, err)
+                self.lbl_results.setText(self._fit_summary("Derivative fit complete"))
                 self.update_plots()
                 return
             except Exception as exc:
@@ -1544,11 +1629,8 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
             self.lbl_results.setText("No enabled sections are available to fit.")
             return
 
-        hard_bounds = {
-            'm': (-10, 10), 'b': (-5, 5), 'amp': (0, np.inf), 'eg': (min_e, max_e), 'dx': (0.002, 0.3),
-            'cen': (min_e, max_e), 'wid': (0.002, 0.4), 'eta': (0.0, 1.0), 'asym': (-1.0, 1.0),
-        }
-        free_names, p0_free, bounds_low, bounds_high, fixed_values = [], [], [], [], {}
+        hard_bounds = self.fit_bounds(min_e, max_e)
+        free_names, free_widgets, p0_free, bounds_low, bounds_high, fixed_values = [], [], [], [], [], {}
 
         for kind, idx, section in active_sections:
             if kind == "bandgap":
@@ -1563,6 +1645,7 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
                     fixed_values[key] = self.get_val(widget)
                     continue
                 free_names.append(key)
+                free_widgets.append(widget)
                 p0_free.append(self.get_val(widget))
                 bounds_low.append(hard_bounds[param_name][0])
                 bounds_high.append(hard_bounds[param_name][1])
@@ -1614,39 +1697,20 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
             return evaluate_total_model(x, model)
 
         try:
+            check_initial_guess([self.param_display_name(n) for n in free_names], p0_free, bounds_low, bounds_high)
             from scipy.optimize import curve_fit
-            popt, _ = curve_fit(scikit_fitting_target, x_fit, y_fit, p0=p0_free, bounds=(bounds_low, bounds_high))
-
-            free_iter = iter(popt)
-            for idx, section in enumerate(self.bandgap_sections):
-                if self._group_is_checked(section["group"], True):
-                    for param_name, widget_key in (("m", "m"), ("b", "b"), ("amp", "amp"), ("eg", "eg"), ("dx", "dx")):
-                        key = f"bandgap_{idx}_{param_name}"
-                        if key in fixed_values:
-                            continue
-                        if key in free_names:
-                            self.set_val(section[widget_key], next(free_iter))
-            for idx, section in enumerate(self.exciton_sections):
-                if self._group_is_checked(section["group"], False):
-                    for param_name, widget_key in (("amp", "amp"), ("cen", "cen"), ("wid", "wid"), ("eta", "eta"), ("asym", "asym")):
-                        key = f"exciton_{idx}_{param_name}"
-                        if key in fixed_values:
-                            continue
-                        if key in free_names:
-                            self.set_val(section[widget_key], next(free_iter))
-
-            summary = "<b>Fit Complete! Active sections updated:</b><br>"
-            for idx, section in enumerate(self.bandgap_sections, start=1):
-                if self._group_is_checked(section["group"], True):
-                    summary += f"Bandgap {idx}: m={self.get_val(section['m']):.3f}, Eg={self.get_val(section['eg']):.3f} eV<br>"
-            for idx, section in enumerate(self.exciton_sections, start=1):
-                if self._group_is_checked(section["group"], False):
-                    summary += f"Exciton {idx}: E={self.get_val(section['cen']):.3f} eV, asym={self.get_val(section['asym']):.3f}<br>"
-            self.lbl_results.setText(summary)
-            self.update_plots()
-
+            popt, pcov = curve_fit(scikit_fitting_target, x_fit, y_fit, p0=p0_free, bounds=(bounds_low, bounds_high))
         except Exception as e:
-            self.lbl_results.setText(f"Fit failed: {str(e)}.<br>Try adjusting the sliders closer to the data.")
+            self.lbl_results.setText(f"Fit failed: {str(e)}<br>Try adjusting the sliders closer to the data.")
+            return
+
+        residuals = y_fit - scikit_fitting_target(x_fit, *popt)
+        self.last_fit = fit_record(free_names, popt, pcov, residuals, bounds_low, bounds_high,
+                                   method="scipy.optimize.curve_fit (trf), absorption model")
+        for widget, value, err in zip(free_widgets, popt, self.last_fit["stderr"]):
+            self.set_val(widget, value, err)
+        self.lbl_results.setText(self._fit_summary("Fit complete"))
+        self.update_plots()
 
     def shutdown(self):
         self.canvas.axes.cla()

@@ -18,6 +18,11 @@ from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import matplotlib.cm as cm
 
+FK_UNDER_CONSTRUCTION = (
+    "Under construction: this Franz-Keldysh method is a work in progress."
+)
+
+
 class EAFitCanvas(FigureCanvas):
     def __init__(self, parent=None, width=7, height=6, dpi=100):
         self.fig = Figure(figsize=(width, height), dpi=dpi)
@@ -129,6 +134,11 @@ class MainWindow(QMainWindow):
         # Control Panel Sidebar
         control_panel = QWidget()
         control_layout = QVBoxLayout(control_panel)
+
+        self.lbl_under_construction = QLabel(FK_UNDER_CONSTRUCTION)
+        self.lbl_under_construction.setWordWrap(True)
+        self.lbl_under_construction.setStyleSheet("background-color: #fff3cd; color: #664d03; border: 1px solid #ffda6a; padding: 6px;")
+        control_layout.addWidget(self.lbl_under_construction)
 
         # 1. File Loader Box
         file_group = QGroupBox("1. Load Data")

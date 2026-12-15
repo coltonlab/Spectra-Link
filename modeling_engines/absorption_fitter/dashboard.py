@@ -22,6 +22,16 @@ from matplotlib.backends.backend_qt5agg import NavigationToolbar2QT as Navigatio
 from matplotlib.figure import Figure
 
 from modeling_engines.base_modeling_dashboard import BaseModelingDashboard
+from modeling_engines.fit_params import (
+    bind_param_row,
+    check_initial_guess,
+    describe_fit_quality,
+    fit_record,
+    format_value,
+    param_stderr,
+    param_value,
+    set_param_value,
+)
 from modeling_engines.absorption_fitter.math import (
     asymmetric_exciton,
     evaluate_total_model,
@@ -53,6 +63,7 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
         self.save_timer.setInterval(1000)
         self.save_timer.timeout.connect(self.save_parameters_to_session)
 
+        self.last_fit = None   # fit_record() of the last fit, saved with the experiment
         self.slider_registry = {}
         self.build_ui()
 
@@ -92,7 +103,7 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
         self.bg_b = self.create_slider_row(bg_lay, "Intercept (b):", -500, 500, 40, 0.01)
         self.step_amp = self.create_slider_row(bg_lay, "Gap Step Amp:", 0, 400, 80, 0.01)
         self.step_eg = self.create_slider_row(bg_lay, "Bandgap Eg (eV):", 1500, 3500, 2830, 0.001)
-        self.step_dx = self.create_slider_row(bg_lay, "Step Curve (dx):", 1, 200, 20, 0.001)
+        self.step_dx = self.create_slider_row(bg_lay, "Step Curve (dx):", 2, 200, 20, 0.001)
         bg_group.setLayout(bg_lay)
         controls_layout.addWidget(bg_group)
 
@@ -103,9 +114,9 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
         p1_lay = QVBoxLayout()
         self.p1_amp = self.create_slider_row(p1_lay, "Amplitude:", 0, 500, 120, 0.01)
         self.p1_cen = self.create_slider_row(p1_lay, "Center (eV):", 1500, 3500, 2560, 0.001)
-        self.p1_wid = self.create_slider_row(p1_lay, "Core Width:", 1, 200, 15, 0.001)
+        self.p1_wid = self.create_slider_row(p1_lay, "Core Width:", 2, 200, 15, 0.001)
         self.p1_eta = self.create_slider_row(p1_lay, "Lorentz Mix (η):", 0, 100, 20, 0.01)
-        self.p1_eu = self.create_slider_row(p1_lay, "Urbach E (eV):", 0, 200, 25, 0.001)
+        self.p1_eu = self.create_slider_row(p1_lay, "Urbach E (eV):", 1, 200, 25, 0.001)
         self.p1_group.setLayout(p1_lay)
         controls_layout.addWidget(self.p1_group)
 
@@ -116,7 +127,7 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
         p2_lay = QVBoxLayout()
         self.p2_amp = self.create_slider_row(p2_lay, "Amplitude:", 0, 500, 40, 0.01)
         self.p2_cen = self.create_slider_row(p2_lay, "Center (eV):", 1500, 3500, 2600, 0.001)
-        self.p2_wid = self.create_slider_row(p2_lay, "Core Width:", 1, 200, 30, 0.001)
+        self.p2_wid = self.create_slider_row(p2_lay, "Core Width:", 2, 200, 30, 0.001)
         self.p2_eta = self.create_slider_row(p2_lay, "Lorentz Mix (η):", 0, 100, 50, 0.01)
         self.p2_eu = self.create_slider_row(p2_lay, "Urbach E (eV):", 1, 200, 10, 0.001)
         self.p2_group.setLayout(p2_lay)
@@ -167,11 +178,13 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
         slider.setRange(s_min, s_max)
         slider.setValue(s_init)
 
-        val_lbl = QLabel(f"{s_init * scale:.3f}")
-        val_lbl.setMinimumWidth(50)
+        val_lbl = QLabel()
+        val_lbl.setMinimumWidth(110)
         lock_cb = QCheckBox("Lock")
 
-        slider.valueChanged.connect(lambda v, l=val_lbl, sc=scale: l.setText(f"{v * sc:.3f}"))
+        d = {"slider": slider, "scale": scale, "label": val_lbl, "lock": lock_cb}
+        # The exact value lives in d["value"]; bind before connecting update_plots.
+        bind_param_row(d, s_init * scale, name=label_text.rstrip(":"))
         slider.valueChanged.connect(self.update_plots)
         lock_cb.toggled.connect(self.update_plots)
 
@@ -179,16 +192,39 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
         row.addWidget(val_lbl)
         row.addWidget(lock_cb)
         parent_layout.addLayout(row)
-        return {"slider": slider, "scale": scale, "label": val_lbl, "lock": lock_cb}
+        return d
 
     def get_val(self, d):
-        return d["slider"].value() * d["scale"]
+        return param_value(d)
 
-    def set_val(self, d, val):
-        d["slider"].blockSignals(True)
-        d["slider"].setValue(int(round(val / d["scale"])))
-        d["label"].setText(f"{val:.3f}")
-        d["slider"].blockSignals(False)
+    def set_val(self, d, val, stderr=None):
+        set_param_value(d, val, stderr)
+
+    PARAM_KEYS = ['a1', 'c1', 'w1', 'e1', 'eu1', 'a2', 'c2', 'w2', 'e2', 'eu2', 'm', 'b', 'bg_amp', 'eg', 'dx']
+
+    PARAM_LABELS = {
+        'a1': "Peak 1 amplitude", 'c1': "Peak 1 center (eV)", 'w1': "Peak 1 width (eV)",
+        'e1': "Peak 1 Lorentz mix η", 'eu1': "Peak 1 Urbach E (eV)",
+        'a2': "Peak 2 amplitude", 'c2': "Peak 2 center (eV)", 'w2': "Peak 2 width (eV)",
+        'e2': "Peak 2 Lorentz mix η", 'eu2': "Peak 2 Urbach E (eV)",
+        'm': "Background slope m", 'b': "Background intercept b",
+        'bg_amp': "Gap step amplitude", 'eg': "Bandgap E_g (eV)", 'dx': "Step width dx (eV)",
+    }
+
+    def param_rows(self):
+        """Parameter rows in PARAM_KEYS order."""
+        return [self.p1_amp, self.p1_cen, self.p1_wid, self.p1_eta, self.p1_eu,
+                self.p2_amp, self.p2_cen, self.p2_wid, self.p2_eta, self.p2_eu,
+                self.bg_m, self.bg_b, self.step_amp, self.step_eg, self.step_dx]
+
+    @staticmethod
+    def fit_bounds(min_e, max_e):
+        """(lower, upper) fit bounds for each key; energies and widths in eV."""
+        return {
+            'a1': (0, np.inf), 'c1': (min_e, max_e), 'w1': (0.002, 0.4), 'e1': (0.0, 1.0), 'eu1': (0.001, 0.3),
+            'a2': (0, np.inf), 'c2': (min_e, max_e), 'w2': (0.002, 0.4), 'e2': (0.0, 1.0), 'eu2': (0.001, 0.3),
+            'm': (-10, 10), 'b': (-5, 5), 'bg_amp': (0, np.inf), 'eg': (min_e, max_e), 'dx': (0.002, 0.3)
+        }
 
     def gather_all_parameters(self):
         return [
@@ -205,6 +241,7 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
         self.x_data = x_data
         self.y_data = y_data
         self.metadata = metadata_dict
+        self.last_fit = None
 
         if self.x_data is not None and len(self.x_data) > 0:
             self.spin_min_e.setValue(float(np.min(self.x_data)))
@@ -223,13 +260,13 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
                 self.p1_group.setChecked(p1_on)
                 self.p2_group.setChecked(p2_on)
 
-                widgets = [self.p1_amp, self.p1_cen, self.p1_wid, self.p1_eta, self.p1_eu,
-                           self.p2_amp, self.p2_cen, self.p2_wid, self.p2_eta, self.p2_eu,
-                           self.bg_m, self.bg_b, self.step_amp, self.step_eg, self.step_dx]
-
                 vals = [a1, c1, w1, e1, eu1, a2, c2, w2, e2, eu2, m, b, bg_amp, eg, dx]
-                for wdg, val in zip(widgets, vals):
-                    self.set_val(wdg, val)
+                errs = saved_data.get("param_errors") or []
+                if len(errs) != len(vals):
+                    errs = [None] * len(vals)
+                for wdg, val, err in zip(self.param_rows(), vals, errs):
+                    self.set_val(wdg, val, err)
+            self.last_fit = saved_data.get("last_fit")
 
         self._is_loading = False
         self.update_plots()
@@ -315,7 +352,10 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
         self.metadata["analysis_settings"]["absorption_fitter_data"] = {
             "min_e": self.spin_min_e.value(),
             "max_e": self.spin_max_e.value(),
-            "params": self.gather_all_parameters()
+            "params": self.gather_all_parameters(),
+            # 1-sigma fit errors in PARAM_KEYS order; None = set by hand, not fitted.
+            "param_errors": [param_stderr(d) for d in self.param_rows()],
+            "last_fit": self.last_fit,
         }
 
         try:
@@ -337,18 +377,12 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
             self.lbl_results.setText("No data points in fit region.")
             return
 
-        all_keys = ['a1', 'c1', 'w1', 'e1', 'eu1', 'a2', 'c2', 'w2', 'e2', 'eu2', 'm', 'b', 'bg_amp', 'eg', 'dx']
-        widgets = [self.p1_amp, self.p1_cen, self.p1_wid, self.p1_eta, self.p1_eu,
-                   self.p2_amp, self.p2_cen, self.p2_wid, self.p2_eta, self.p2_eu,
-                   self.bg_m, self.bg_b, self.step_amp, self.step_eg, self.step_dx]
+        all_keys = self.PARAM_KEYS
+        widgets = self.param_rows()
 
         p1_on, p2_on = self.p1_group.isChecked(), self.p2_group.isChecked()
 
-        hard_bounds = {
-            'a1': (0, np.inf), 'c1': (min_e, max_e), 'w1': (0.002, 0.4), 'e1': (0.0, 1.0), 'eu1': (0.001, 0.3),
-            'a2': (0, np.inf), 'c2': (min_e, max_e), 'w2': (0.002, 0.4), 'e2': (0.0, 1.0), 'eu2': (0.001, 0.3),
-            'm': (-10, 10), 'b': (-5, 5), 'bg_amp': (0, np.inf), 'eg': (min_e, max_e), 'dx': (0.002, 0.3)
-        }
+        hard_bounds = self.fit_bounds(min_e, max_e)
 
         free_names, p0_free, bounds_low, bounds_high, fixed_values = [], [], [], [], {}
 
@@ -376,21 +410,31 @@ class AbsorptionFitterDashboard(BaseModelingDashboard):
             return evaluate_total_model(x, full_params)
 
         try:
-            popt, _ = curve_fit(scikit_fitting_target, x_fit, y_fit, p0=p0_free, bounds=(bounds_low, bounds_high))
-
-            for name, opt_val in zip(free_names, popt):
-                self.set_val(widgets[all_keys.index(name)], opt_val)
-
-            summary = "<b>Fit Complete! Key Structural Parameters:</b><br>"
-            if p1_on:
-                summary += f"Peak 1: E={self.get_val(self.p1_cen):.3f} eV, <b>Urbach Energy (Eu) = {self.get_val(self.p1_eu)*1000:.1f} meV</b><br>"
-            if p2_on:
-                summary += f"Peak 2: E={self.get_val(self.p2_cen):.3f} eV, <b>Urbach Energy (Eu) = {self.get_val(self.p2_eu)*1000:.1f} meV</b><br>"
-            self.lbl_results.setText(summary)
-            self.update_plots()
-
+            check_initial_guess([self.PARAM_LABELS[k] for k in free_names], p0_free, bounds_low, bounds_high)
+            popt, pcov = curve_fit(scikit_fitting_target, x_fit, y_fit, p0=p0_free, bounds=(bounds_low, bounds_high))
         except Exception as e:
-            self.lbl_results.setText(f"Fit failed: {str(e)}.<br>Try adjusting the sliders closer to the data.")
+            self.lbl_results.setText(f"Fit failed: {str(e)}<br>Try adjusting the sliders closer to the data.")
+            return
+
+        residuals = y_fit - scikit_fitting_target(x_fit, *popt)
+        self.last_fit = fit_record(free_names, popt, pcov, residuals, bounds_low, bounds_high,
+                                   method="scipy.optimize.curve_fit (trf)")
+        for name, opt_val, err in zip(free_names, popt, self.last_fit["stderr"]):
+            self.set_val(widgets[all_keys.index(name)], opt_val, err)
+
+        lines = ["<b>Fit complete</b> (± = 1σ standard error from the fit covariance):"]
+        for name, opt_val, err in zip(free_names, popt, self.last_fit["stderr"]):
+            text = format_value(opt_val, err, digits=4) if err is not None else f"{opt_val:.4f} ± n/a"
+            lines.append(f"{self.PARAM_LABELS[name]} = {text}")
+        for peak, on, eu in ((1, p1_on, self.p1_eu), (2, p2_on, self.p2_eu)):
+            if on:
+                err = param_stderr(eu)
+                err_mev = err * 1000 if err is not None else None
+                lines.append(f"<b>Peak {peak} Urbach energy E_u = "
+                             f"{format_value(self.get_val(eu) * 1000, err_mev, digits=1)} meV</b>")
+        lines.append(describe_fit_quality(self.last_fit))
+        self.lbl_results.setText("<br>".join(lines))
+        self.update_plots()
 
     def shutdown(self):
         self.canvas.axes.cla()
