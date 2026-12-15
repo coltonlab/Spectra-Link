@@ -13,7 +13,6 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt
 
 import matplotlib
-matplotlib.use('QtAgg')
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.figure import Figure
 import matplotlib.cm as cm
@@ -102,7 +101,7 @@ class EAFitCanvas(FigureCanvas):
 
         # Labels and formatting
         ax.set_xlabel('Photon Energy (eV)', fontsize=11, fontweight='bold')
-        ax.set_ylabel('$\Delta A$ (mOD)', fontsize=11, fontweight='bold')
+        ax.set_ylabel(r'$\Delta A$ (mOD)', fontsize=11, fontweight='bold')
         ax.tick_params(direction='in', top=True, right=True, labelsize=10)
         ax.legend(bbox_to_anchor=(1.02, 1), loc='upper left', fontsize=9)
 
@@ -164,7 +163,7 @@ class MainWindow(QMainWindow):
         # Interactive Sliders
         self.slider_eg = self._create_slider(200, 450, 350, controls_grid, 1, "Bandgap Energy $E_G$ (eV):", lambda v: f"{v/100:.3f} eV")
         self.slider_meff = self._create_slider(1, 100, 15, controls_grid, 2, "Effective Mass $m^*$ ($m_0$):", lambda v: f"{v/100:.2f} m₀")
-        self.slider_gamma = self._create_slider(1, 100, 20, controls_grid, 3, "Broadening $\Gamma$ (meV):", lambda v: f"{v} meV")
+        self.slider_gamma = self._create_slider(1, 100, 20, controls_grid, 3, r"Broadening $\Gamma$ (meV):", lambda v: f"{v} meV")
         self.slider_scale = self._create_slider(1, 20000, 500, controls_grid, 4, "Amplitude Scale:", lambda v: f"{v/10:.1f}")
 
         controls_group.setLayout(controls_grid)

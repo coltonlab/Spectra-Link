@@ -14,7 +14,6 @@ from PyQt6.QtWidgets import (
 from PyQt6.QtCore import Qt, QTimer
 
 import matplotlib
-matplotlib.use('QtAgg')
 from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg as FigureCanvas
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.figure import Figure
@@ -162,7 +161,7 @@ class MultiViewCanvas(FigureCanvas):
                     ax.scatter(E_vals, Amp_vals, color=feat_marker_colors[key], s=35, zorder=5, edgecolors='black', label=f'Peak {key}')
 
         ax.set_xlabel('Photon Energy (eV)', fontsize=11, fontweight='bold')
-        ax.set_ylabel('$\Delta A$ (mOD)', fontsize=11, fontweight='bold')
+        ax.set_ylabel(r'$\Delta A$ (mOD)', fontsize=11, fontweight='bold')
         ax.set_title('Experimental EA Spectra & Feature Extraction', fontweight='bold')
         ax.tick_params(direction='in', top=True, right=True, labelsize=10)
         ax.legend(bbox_to_anchor=(1.02, 1), loc='upper left', fontsize=9)
@@ -205,12 +204,12 @@ class MultiViewCanvas(FigureCanvas):
                 ax1.plot(F_23, fit_line, '--', color=color, alpha=0.7,
                          label=f'{label_prefix} Fit: slope = {format_pm(slope, err_slope)}')
 
-        plot_spacing_fit(E_d, E_f, 'green', 'o', '$\Delta E_{df}$')
-        plot_spacing_fit(E_d, E_g, 'purple', 's', '$\Delta E_{dg}$')
-        plot_spacing_fit(E_e, E_g, 'blue', '^', '$\Delta E_{eg}$')
+        plot_spacing_fit(E_d, E_f, 'green', 'o', r'$\Delta E_{df}$')
+        plot_spacing_fit(E_d, E_g, 'purple', 's', r'$\Delta E_{dg}$')
+        plot_spacing_fit(E_e, E_g, 'blue', '^', r'$\Delta E_{eg}$')
 
         ax1.set_xlabel('Electric Field $F^{2/3}$ ((kV/cm)$^{2/3}$)', fontweight='bold')
-        ax1.set_ylabel('Energy Difference $\Delta E$ (meV)', fontweight='bold')
+        ax1.set_ylabel(r'Energy Difference $\Delta E$ (meV)', fontweight='bold')
         ax1.set_title('Feature Energy Spacings vs. $F^{2/3}$ (meV)', fontweight='bold')
         ax1.legend(fontsize=8)
         ax1.grid(True, linestyle=':', alpha=0.6)
@@ -236,7 +235,7 @@ class MultiViewCanvas(FigureCanvas):
                            label=f'{key} Fit: $n = {format_pm(slope_n, err_n, ".3f")}$')
 
         ax2.set_xlabel('Electric Field $F$ (kV/cm) [Log Scale]', fontweight='bold')
-        ax2.set_ylabel('Amplitude $|\Delta A|$ (mOD) [Log Scale]', fontweight='bold')
+        ax2.set_ylabel(r'Amplitude $|\Delta A|$ (mOD) [Log Scale]', fontweight='bold')
         ax2.set_title('Weighted Log-Log Amplitude Scaling Analysis', fontweight='bold')
         ax2.legend(fontsize=8)
         ax2.grid(True, which="both", linestyle=':', alpha=0.6)
@@ -280,7 +279,7 @@ class MultiViewCanvas(FigureCanvas):
             ax.axhline(0, color='gray', linestyle='--', linewidth=0.7, alpha=0.5)
             ax.set_title(titles[idx], fontsize=9, fontweight='bold')
             ax.set_xlabel('eV', fontsize=8)
-            ax.set_ylabel('$\Delta A$', fontsize=8)
+            ax.set_ylabel(r'$\Delta A$', fontsize=8)
             ax.tick_params(labelsize=8)
             ax.grid(True, linestyle=':', alpha=0.5)
 

@@ -1,3 +1,14 @@
+# RETIRED (2026-12-15 review). This module calls colton_math_functions
+# helpers that are commented out (absorption, reflection, EA_smooth, ...), so
+# every function in it fails. Nothing in the app imports it. In Spectra-Link 2.0
+# it is replaced by io/export.py (see docs/ARCHITECTURE.md). The code below is
+# kept for reference only.
+raise ImportError(
+    "processors.public.export_colton_data is retired: it relies on colton_math_functions helpers that are "
+    "commented out. It is replaced by io/export.py in Spectra-Link 2.0; "
+    "see docs/ARCHITECTURE.md."
+)
+
 from pandas import DataFrame
 import numpy as np
 import processors.public.colton_math_functions as cmf

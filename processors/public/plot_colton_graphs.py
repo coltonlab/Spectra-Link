@@ -6,6 +6,18 @@ Description: This code takes in a dictionary with the data inside it and gives o
 
 """
 
+# RETIRED (2026-12-15 review). This module calls colton_math_functions
+# helpers that are commented out (absorption, reflection, EA_smooth, ...), so
+# every function in it fails. Nothing in the app imports it. In Spectra-Link 2.0
+# it is replaced by plotting/ (see docs/ARCHITECTURE.md). The code below is
+# kept for reference only.
+raise ImportError(
+    "processors.public.plot_colton_graphs is retired: it relies on colton_math_functions helpers that are "
+    "commented out. It is replaced by plotting/ in Spectra-Link 2.0; "
+    "see docs/ARCHITECTURE.md."
+)
+
+
 import processors.public.read_colton_files as rcf
 import processors.public.colton_math_functions as cmf
 import matplotlib.pyplot as plt
