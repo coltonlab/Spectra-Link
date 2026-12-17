@@ -481,7 +481,7 @@ The recommended path: a git tag triggers GitHub Actions, which builds a Windows 
 
 - **Repo visibility.** The unauthenticated Releases API works only for a public repository. If coltonlab/Spectra-Link stays private, host releases in a separate public repo or on a lab web page, and never embed a GitHub token in the app.
 - **Code signing.** Unsigned Windows installers trigger SmartScreen warnings. Unsigned macOS apps are blocked by Gatekeeper unless signed with an Apple Developer ID and notarized. Ask BYU IT whether a university signing certificate or Apple developer account is available.
-- **Lab data in the repo.** Remove the tracked `Data/` folder and the thesis PDF before the repo is public, and check whether the AFRL data may be shared.
+- **Lab data in the repo.** Done 2026-12-17: `Data/`, the thesis PDF and other data files were removed from the whole git history; lab data stays private.
 - **License.** Choose a license (for example MIT or BSD-3) before distributing builds outside the lab.
 
 ## Testing, quality and documentation

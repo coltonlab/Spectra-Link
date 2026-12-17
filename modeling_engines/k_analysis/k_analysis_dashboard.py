@@ -1,8 +1,6 @@
 import os
 import sys
-import re
 
-import pandas as pd
 
 PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 if PROJECT_ROOT not in sys.path:
@@ -111,46 +109,3 @@ class KAnalysisDashboard(BaseModelingDashboard):
 
     def apply_theme(self, is_dark: bool):
         self.controller.apply_theme(is_dark)
-
-
-if __name__ == "__main__":
-    from PyQt6.QtWidgets import QApplication, QMainWindow
-
-    app = QApplication(sys.argv)
-    win = QMainWindow()
-    win.resize(1000, 600)
-    dash = KAnalysisDashboard()
-    win.setCentralWidget(dash)
-
-    filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
-    # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
-    # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
-    # filepath = "Data/Compiled EA Data/Sample EA_series_data_16K.csv"
-    df = pd.read_csv(filepath)
-
-    x = df["Energy (eV)"].values
-    absorption = df["Absorption (OD)"].values
-
-    real_traces = []
-    for col in df.columns:
-        if col.startswith("EA"):
-            match = re.search(r"(\d+)", col)
-            voltage_value = float(match.group(1)) if match else 0.0
-            label = col.replace("EA ", "").replace(" (mOD)", "")
-
-            real_traces.append({
-                "wavelengths": x,
-                "ea": df[col].values,
-                "label": label,
-                "value": voltage_value
-            })
-
-    dash.traces = real_traces
-    dash.metadata = {"core": {"technique": "EA Voltage Series"}, "analysis_settings": {}}
-    dash.x_data = x
-    dash.y_data = absorption
-
-    dash.update_view()
-
-    win.show()
-    sys.exit(app.exec())

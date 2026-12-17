@@ -23,6 +23,7 @@ dist/
 
 # Personal files written by the tools
 last_config.json
+/recent_experiments.json
 logs/
 *.log
 
