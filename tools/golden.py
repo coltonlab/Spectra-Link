@@ -11,6 +11,11 @@ Sets are written to golden_candidates/ (ignored by git): they are derived from
 lab data, which stays out of the repository until the PI decides what is public.
 Raw data is only read.
 
+Each set also stores the 1-sigma uncertainty of every point when the
+processor gives one, and the MeasurementSetup values the formula used (interim
+until the experiment table records each setup). CD experiments with a blank
+give two sets: CD (mdeg) and gCD (dimensionless).
+
 Usage (from the repo root):
     py tools/golden.py make  <experiment.json> [...]   # write candidate sets
     py tools/golden.py verify [<set folder> ...]       # recompute and compare
@@ -20,8 +25,10 @@ from __future__ import annotations
 
 import argparse
 import csv
+import dataclasses
 import datetime as dt
 import hashlib
+import inspect
 import json
 import subprocess
 import sys
@@ -35,14 +42,41 @@ GOLDEN_DIR = REPO / "golden_candidates"
 if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
-# Techniques whose formula is settled (docs/PHYSICS_DECISIONS_2026-12-15.md).
-# EA, CD/gCD and impedance capacitance join once the lab has decided them.
+_ABSORBANCE = {
+    "y_key": "absorbance",
+    "y_unit": "OD",
+    "formula": "A = -log10(I_sample / I_blank), blank interpolated onto the sample wavelengths",
+}
+_EA = {
+    "y_key": "ea",
+    "y_unit": "mOD",
+    "formula": "dA = -1000 s_EA log10(1 + c_ac X / (c_dc T)); X = phased lock-in X of the AC scan "
+               "(phased per file), T = lock-in R of the Trans scan interpolated onto X",
+}
+_CD = {
+    "y_key": "cd",
+    "y_unit": "mdeg",
+    "formula": "theta = s_CD K c_ac X / (ln10 J1(2 pi r) c_dc V), K = 32982.1 mdeg/OD; X = phased "
+               "lock-in X of the CD scan, V = lock-in R of the Trans scan",
+}
+_GCD = {
+    "y_key": "cd",
+    "y_unit": "1",
+    "formula": "g = theta / (K A), A = -log10(V_trans / V_blank); NaN where A <= A_min",
+    "settings": {"show_gcd": True},
+    "requires": "blank_file",
+}
+
+# Techniques whose formula is settled (docs/PHYSICS_DECISIONS_2026-12-15.md;
+# EA, CD and gCD with interim setup values since 2026-12-17). Each technique
+# lists its variants: name -> spec. Impedance waits for the lab's answer.
 SETTLED = {
-    "Absorption": {
-        "y_key": "absorbance",
-        "y_unit": "OD",
-        "formula": "A = -log10(I_sample / I_blank), blank interpolated onto the sample wavelengths",
-    },
+    "Absorption": {"": _ABSORBANCE},
+    "ABS Temp Series": {"": _ABSORBANCE},
+    "EA Voltage Series": {"": _EA},
+    "EA Temp Series": {"": _EA},
+    "Circular Dichroism (CD)": {"": _CD, "gCD": _GCD},
+    "CD Series": {"": _CD, "gCD": _GCD},
 }
 RTOL = 1e-12
 
@@ -89,26 +123,47 @@ def technique_of(metadata: dict) -> str:
     return technique
 
 
-def compute(metadata: dict, json_path: Path, base_dir: Path) -> list[dict]:
-    """Run the 1.x processor; returns [{label, x (nm), y}] per trace."""
+def variants_of(technique: str) -> dict:
+    """The golden variants of a settled technique; raises GoldenError otherwise."""
+    if technique not in SETTLED:
+        raise GoldenError(f"{technique}: formula not settled yet, no golden output (see the decision brief).")
+    return SETTLED[technique]
+
+
+def compute(metadata: dict, json_path: Path, base_dir: Path, variant: str = "") -> list[dict]:
+    """Run the 1.x processor; returns [{label, x (nm), y, sigma or None}] per trace."""
     from processors.factory import get_processor
 
     technique = technique_of(metadata)
-    if technique not in SETTLED:
-        raise GoldenError(f"{technique}: formula not settled yet, no golden output (see the decision brief).")
+    spec = variants_of(technique).get(variant)
+    if spec is None:
+        raise GoldenError(f"{technique} has no golden variant {variant!r}.")
     processor = get_processor(technique, SimpleNamespace(base_dir=str(base_dir)))
-    traces = processor._load_traces(metadata, str(json_path), settings={})
+    settings = dict(spec.get("settings", {}))
+    if "json_path" in inspect.signature(processor._load_traces).parameters:
+        traces = processor._load_traces(metadata, json_path=str(json_path), settings=settings)
+    else:
+        traces = processor._load_traces(metadata, settings=settings)
     if not traces:
         raise GoldenError(f"{json_path.name}: the processor returned no traces.")
-    y_key = SETTLED[technique]["y_key"]
-    return [
-        {
+    y_key = spec["y_key"]
+    out = []
+    for i, t in enumerate(traces):
+        sigma = t.get(f"{y_key}_sigma")
+        out.append({
             "label": str(t.get("label", f"trace {i}")),
             "x": np.asarray(t["wavelengths"], dtype=float),
             "y": np.asarray(t[y_key], dtype=float),
-        }
-        for i, t in enumerate(traces)
-    ]
+            "sigma": None if sigma is None else np.asarray(sigma, dtype=float),
+        })
+    return out
+
+
+def setup_values() -> dict:
+    """The MeasurementSetup the formulas use now (interim values)."""
+    from processors.public.colton_math_functions import DEFAULT_SETUP
+
+    return dataclasses.asdict(DEFAULT_SETUP)
 
 
 def code_version() -> dict:
@@ -120,26 +175,48 @@ def code_version() -> dict:
     return {"commit": git("rev-parse", "HEAD"), "dirty": dirty}
 
 
-def make(json_path: Path, out_root: Path = GOLDEN_DIR, base_dir: Path | None = None) -> Path:
-    """Write one candidate golden set; returns its folder."""
+def make(json_path: Path, out_root: Path = GOLDEN_DIR, base_dir: Path | None = None) -> list[Path]:
+    """Write the candidate golden sets of one experiment (one per variant); returns their folders.
+
+    A variant that needs a file the experiment does not have (gCD without a
+    blank) is skipped.
+    """
     metadata = json.loads(json_path.read_text(encoding="utf-8"))
     technique = technique_of(metadata)
-    files = input_files(metadata.get("data_files", {}))
+    data_files = metadata.get("data_files", {})
+    files = input_files(data_files)
     missing = [str(p) for p in files if not p.is_file()]
     if missing:
         raise GoldenError(f"{json_path.name}: input files not found: {missing}")
     base_dir = base_dir or json_path.parent
-    traces = compute(metadata, json_path, base_dir)
-    y_header = f"{SETTLED[technique]['y_key']}_{SETTLED[technique]['y_unit']}"
+    folders = []
+    for variant, spec in variants_of(technique).items():
+        if spec.get("requires") and not data_files.get(spec["requires"]):
+            continue
+        folders.append(
+            _make_variant(json_path, metadata, technique, variant, spec, files, out_root, base_dir)
+        )
+    return folders
 
-    folder = out_root / f"{technique} - {json_path.stem}"
+
+def _make_variant(json_path, metadata, technique, variant, spec, files, out_root, base_dir) -> Path:
+    traces = compute(metadata, json_path, base_dir, variant)
+    y_header = f"{spec['y_key']}_{spec['y_unit']}"
+    name = f"{technique} {variant}".strip()
+
+    folder = out_root / f"{name} - {json_path.stem}"
     folder.mkdir(parents=True, exist_ok=True)
     for i, trace in enumerate(traces):
         with (folder / f"trace_{i}.csv").open("w", newline="", encoding="utf-8") as fh:
             writer = csv.writer(fh)
-            writer.writerow(["wavelength_nm", y_header])
-            pairs = zip(trace["x"], trace["y"], strict=True)
-            writer.writerows((repr(float(x)), repr(float(y))) for x, y in pairs)
+            sigma = trace.get("sigma")
+            if sigma is None:
+                writer.writerow(["wavelength_nm", y_header])
+                rows = zip(trace["x"], trace["y"], strict=True)
+            else:
+                writer.writerow(["wavelength_nm", y_header, f"sigma_{y_header}"])
+                rows = zip(trace["x"], trace["y"], sigma, strict=True)
+            writer.writerows([repr(float(v)) for v in row] for row in rows)
 
     manifest = {
         "status": "candidate",            # the PI changes this to "approved"
@@ -148,9 +225,11 @@ def make(json_path: Path, out_root: Path = GOLDEN_DIR, base_dir: Path | None = N
         "experiment_json": str(json_path),
         "base_dir": str(base_dir),
         "technique": technique,
-        "formula": SETTLED[technique]["formula"],
-        "y_unit": SETTLED[technique]["y_unit"],
-        "settings": "none (raw computed quantity, before display options)",
+        "variant": variant,
+        "formula": spec["formula"],
+        "y_unit": spec["y_unit"],
+        "settings": dict(spec.get("settings", {})),   # raw quantity, before display options
+        "setup": setup_values(),
         "code": code_version(),
         "inputs": [{"path": str(p), "sha256": sha256(p), "bytes": p.stat().st_size} for p in files],
         "traces": [
@@ -170,11 +249,27 @@ def make(json_path: Path, out_root: Path = GOLDEN_DIR, base_dir: Path | None = N
     return folder
 
 
-def read_trace(path: Path) -> tuple[np.ndarray, np.ndarray]:
+def read_columns(path: Path) -> np.ndarray:
+    """All columns of a trace CSV as a (rows, columns) array."""
     with path.open(newline="", encoding="utf-8") as fh:
-        rows = list(csv.reader(fh))[1:]
-    data = np.array([[float(a), float(b)] for a, b in rows], dtype=float).reshape(-1, 2)
+        rows = list(csv.reader(fh))
+    width = len(rows[0])
+    return np.array([[float(v) for v in row] for row in rows[1:]], dtype=float).reshape(-1, width)
+
+
+def read_trace(path: Path) -> tuple[np.ndarray, np.ndarray]:
+    data = read_columns(path)
     return data[:, 0], data[:, 1]
+
+
+def _compare(name: str, what: str, new: np.ndarray, ref: np.ndarray) -> list[str]:
+    if not np.array_equal(np.isnan(new), np.isnan(ref)):
+        return [f"{name}: NaN positions differ ({what})"]
+    ok = ~np.isnan(ref)
+    if np.allclose(new[ok], ref[ok], rtol=RTOL, atol=0):
+        return []
+    worst = np.nanmax(np.abs(new[ok] - ref[ok]) / np.maximum(np.abs(ref[ok]), 1e-300))
+    return [f"{name}: {what} differ (max relative difference {worst:.3g})"]
 
 
 def verify(folder: Path) -> list[str]:
@@ -189,22 +284,23 @@ def verify(folder: Path) -> list[str]:
             problems.append(f"input changed: {path}")
     json_path = Path(manifest["experiment_json"])
     metadata = json.loads(json_path.read_text(encoding="utf-8"))
-    traces = compute(metadata, json_path, Path(manifest.get("base_dir") or json_path.parent))
+    traces = compute(metadata, json_path, Path(manifest.get("base_dir") or json_path.parent),
+                     manifest.get("variant", ""))
     if len(traces) != len(manifest["traces"]):
         return [*problems, f"{len(traces)} traces, golden set has {len(manifest['traces'])}"]
     for trace, info in zip(traces, manifest["traces"], strict=True):
-        x_ref, y_ref = read_trace(folder / info["file"])
-        if trace["x"].shape != x_ref.shape:
-            problems.append(f"{info['file']}: {trace['x'].size} points, golden has {x_ref.size}")
+        ref = read_columns(folder / info["file"])
+        name = info["file"]
+        if trace["x"].shape != ref[:, 0].shape:
+            problems.append(f"{name}: {trace['x'].size} points, golden has {ref.shape[0]}")
             continue
-        if not np.array_equal(np.isnan(trace["y"]), np.isnan(y_ref)):
-            problems.append(f"{info['file']}: NaN positions differ")
-        ok = ~np.isnan(y_ref)
-        if not np.allclose(trace["x"], x_ref, rtol=RTOL, atol=0):
-            problems.append(f"{info['file']}: wavelengths differ")
-        if not np.allclose(trace["y"][ok], y_ref[ok], rtol=RTOL, atol=0):
-            worst = np.nanmax(np.abs(trace["y"][ok] - y_ref[ok]) / np.maximum(np.abs(y_ref[ok]), 1e-300))
-            problems.append(f"{info['file']}: values differ (max relative difference {worst:.3g})")
+        problems += _compare(name, "wavelengths", trace["x"], ref[:, 0])
+        problems += _compare(name, "values", trace["y"], ref[:, 1])
+        has_sigma = ref.shape[1] > 2
+        if has_sigma != (trace.get("sigma") is not None):
+            problems.append(f"{name}: uncertainty {'missing' if has_sigma else 'not in the golden set'}")
+        elif has_sigma:
+            problems += _compare(name, "uncertainties", trace["sigma"], ref[:, 2])
     return problems
 
 
@@ -222,8 +318,8 @@ def main(argv=None) -> int:
 
     if args.command == "make":
         for path in args.experiments:
-            folder = make(path, base_dir=args.base_dir)
-            print(f"wrote {folder}")
+            for folder in make(path, base_dir=args.base_dir):
+                print(f"wrote {folder}")
         return 0
     folders = args.folders or sorted(p.parent for p in GOLDEN_DIR.glob("*/manifest.json"))
     failed = 0

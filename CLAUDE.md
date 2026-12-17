@@ -15,9 +15,9 @@ We are restructuring it into Spectra-Link 2.0. The target design is in `docs/ARC
 
 ## Current test status (2026-12-17, after Phase 1 items 1-13, Phase 2, the interim physics equations, fits on unprocessed data, reader edge cases, the acquisition-settings reader, the phase mode and per-point uncertainties)
 
-258 pass on a machine with the local golden sets (257 pass, 1 skip without them: `tests/test_golden_tool.py` verifies the sets in `golden_candidates/`, which are not in git).
+265 pass on a machine with the local golden sets (259 pass, 1 skip without them: `tests/test_golden_tool.py` verifies the sets in `golden_candidates/`, which are not in git).
 
-The physics equations (absorbance, EA, CD, gCD) and their setup values are at the top of `processors/public/colton_math_functions.py`, in `MeasurementSetup`. The values are interim (adopted 2026-12-17 from the recommendations in `docs/PHYSICS_DECISIONS_2026-12-15.md`); the user will set the final ones after changing the experiment table, at which point processors should build a `MeasurementSetup` from each experiment's metadata. Impedance is set aside (a trial that is on hold). Phase 1's exit still needs the final values and PI-approved golden outputs; candidate golden outputs are made with `tools/golden.py` (Absorption only so far).
+The physics equations (absorbance, EA, CD, gCD) and their setup values are at the top of `processors/public/colton_math_functions.py`, in `MeasurementSetup`. The values are interim (adopted 2026-12-17 from the recommendations in `docs/PHYSICS_DECISIONS_2026-12-15.md`); the user will set the final ones after changing the experiment table, at which point processors should build a `MeasurementSetup` from each experiment's metadata. Impedance is set aside (a trial that is on hold). Phase 1's exit still needs the final values and PI-approved golden outputs; candidate golden outputs are made with `tools/golden.py` (Absorption, ABS Temp, EA Voltage and EA Temp so far; no CD data on this machine). The golden tool keeps a private list of experiments in `golden_candidates/experiments/`.
 
 CI (`.github/workflows/ci.yml`) runs on every push: `uv sync --locked`, `ruff check`, a syntax/undefined-name ruff pass over everything, `lint-imports`, `pytest`, on Windows and Ubuntu with Python 3.11 and 3.13. Run the same locally with `uv run ...` (see README, Development).
 

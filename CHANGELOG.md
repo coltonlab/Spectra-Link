@@ -158,4 +158,7 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
   pushed).
 - `tools/golden.py` makes candidate golden outputs from real experiments
   (values, input hashes, formula, code commit) for PI approval and verifies
-  them; the sets stay out of git in `golden_candidates/`.
+  them; the sets stay out of git in `golden_candidates/`. It covers every
+  settled technique (Absorption, ABS Temp, EA Voltage, EA Temp, CD and CD
+  Series, with a gCD set when the experiment has a blank), stores each
+  point's 1σ and the MeasurementSetup values used, and verifies both.
