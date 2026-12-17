@@ -107,6 +107,13 @@ uv run ruff check --isolated --target-version py311 --select E9,F63,F7,F82 --exc
 uv run lint-imports                                # layer rule: only spectralink.gui imports Qt
 ```
 
+**Golden outputs** (reference results from real lab files, approved by the PI; kept out of git):
+
+```powershell
+uv run python tools/golden.py make "<experiment>.json"   # write a candidate set to golden_candidates/
+uv run python tools/golden.py verify                     # recompute every local set and compare
+```
+
 **Rules of the road**
 
 - Lab data never goes in git: keep it in `Data\` (ignored) or on the lab server.

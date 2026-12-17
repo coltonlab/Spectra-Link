@@ -18,6 +18,9 @@ dist/
 /*.xlsx
 /*.csv
 
+# Golden outputs are derived from lab data: local until the PI decides what is public
+/golden_candidates/
+
 # Personal files written by the tools
 last_config.json
 logs/

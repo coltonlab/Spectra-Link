@@ -28,6 +28,15 @@ Every user-visible change, and every change to a physics result, is listed here
 - **k-analysis** fails loudly when all voltages are identical, reports Cook's
   distance, and the peak fit keeps its covariance.
 
+### Known problems
+
+- **Impedance files do not load in Parallel mode.** The lab's meter writes
+  G and B under the R and X headers (in some files only below about
+  150 kHz), and the circuit model saved with an experiment is not read, so
+  every experiment runs as Parallel and now hits the "needs G and B columns"
+  error above. Switching to Series has no effect for the same reason. Waiting
+  for the lab's answer: `docs/PHYSICS_DECISIONS_2026-12-15.md`, section 4.
+
 ### Fixed
 
 - Crashes: comparison "Global Figure Legend", removed `cm.get_cmap`,
@@ -61,3 +70,6 @@ Every user-visible change, and every change to a physics result, is listed here
   GitHub Actions CI (ruff, import-linter layer rule, tests on Windows and
   Ubuntu, Python 3.11 and 3.13), `src/spectralink` layer skeleton.
 - Lab data, a thesis PDF and scratch files removed from git (still in history).
+- `tools/golden.py` makes candidate golden outputs from real experiments
+  (values, input hashes, formula, code commit) for PI approval and verifies
+  them; the sets stay out of git in `golden_candidates/`.
