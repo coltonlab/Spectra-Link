@@ -1,0 +1,28 @@
+# Lab scan program, two lock-ins (reader "Two Lockins"): X, Y, R of the SR810 and
+# of the SR830. The lock_in option chooses which one is read as lock_in_x/y/r
+# (replaces the 1.x USE_830 switch; "830" was the only choice before).
+id = "colton_two_lock_ins"
+name = "Colton lab scan, two lock-ins"
+readers = ["colton_xls"]
+header = [
+    "Digikrom Spectr.:0 (?)",
+    "X810 (V)", "Y810 (V)", "R810 (V)",
+    "X830 (V)", "Y830 (V)", "R830 (V)",
+]
+end_marker = "****"
+
+[options.lock_in]
+choices = ["830", "810"]
+default = "830"
+
+[columns]
+x = "Digikrom Spectr.:0 (?)"
+lock_in_x = "X{lock_in} (V)"
+lock_in_y = "Y{lock_in} (V)"
+lock_in_r = "R{lock_in} (V)"
+
+[units]
+x = "nm"
+lock_in_x = "V"
+lock_in_y = "V"
+lock_in_r = "V"

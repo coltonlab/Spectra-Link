@@ -1,0 +1,23 @@
+# Lab scan program, EA voltage series: the oscilloscope's applied voltage
+# (series), wavelength, and one lock-in's X, Y, R; all voltages in one file.
+# A header cell starting with "re:" is a regular expression the whole cell
+# must match (the scope's name changes with the instrument).
+id = "colton_oscope_series"
+name = "Colton lab Oscope voltage series"
+readers = ["oscope_series"]
+header = ["re:(?i).*scope.*", "Digikrom Spectr.:0 (?)", "X (V)", "Y (V)", "R (V)"]
+end_marker = "****"
+
+[columns]
+series = "re:(?i).*scope.*"
+x = "Digikrom Spectr.:0 (?)"
+lock_in_x = "X (V)"
+lock_in_y = "Y (V)"
+lock_in_r = "R (V)"
+
+[units]
+series = "V"
+x = "nm"
+lock_in_x = "V"
+lock_in_y = "V"
+lock_in_r = "V"

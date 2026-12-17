@@ -120,6 +120,9 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
   versions use one implementation; the code is unchanged and results are
   identical. The 1.x app finds the package through `utils/v2_bridge.py`, and
   the PyInstaller spec now includes `src/`.
+- The acquisition-settings parser moved to `src/spectralink/io/acquisition.py`
+  (re-exported by `processors/public/acquisition_settings.py`). It now also
+  reads the footer ("Scan k of n completed") of Oscope voltage-series files.
 
 ### Added
 

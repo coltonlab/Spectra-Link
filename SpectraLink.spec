@@ -13,7 +13,8 @@ else:
 
 
 # Collect all hidden dependencies for the scientific stack
-datas = [('Images', 'Images'), ('config', 'config')]
+datas = [('Images', 'Images'), ('config', 'config'),
+         ('src/spectralink/io/profiles', 'spectralink/io/profiles')]  # 2.0 column profiles
 binaries = []
 hiddenimports = [
     'scipy.signal', 

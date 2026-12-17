@@ -13,9 +13,9 @@ We are restructuring it into Spectra-Link 2.0. The target design is in `docs/ARC
 - The repo lives inside OneDrive; if a file is briefly locked, retry rather than working around it.
 - GitHub remote: `SpectraLink` -> https://github.com/coltonlab/Spectra-Link.git
 
-## Current test status (2026-12-17, after Phase 1 items 1-13, Phase 2, the interim physics equations, fits on unprocessed data, reader edge cases, the acquisition-settings reader, the phase mode, per-point uncertainties and Phase 3 step 1, the 2.0 core)
+## Current test status (2026-12-17, after Phase 1 items 1-13, Phase 2, the interim physics equations, fits on unprocessed data, reader edge cases, the acquisition-settings reader, the phase mode, per-point uncertainties and Phase 3 steps 1-2, the 2.0 core and readers)
 
-280 pass on a machine with the local golden sets (274 pass, 1 skip without them: `tests/test_golden_tool.py` verifies the sets in `golden_candidates/`, which are not in git).
+304 pass on a machine with the local golden sets (298 pass, 1 skip without them: `tests/test_golden_tool.py` verifies the sets in `golden_candidates/`, which are not in git).
 
 The physics equations (absorbance, EA, CD, gCD), their setup values (`MeasurementSetup`) and their uncertainties are in `src/spectralink/core/conventions.py`; `processors/public/colton_math_functions.py` re-exports them under their 1.x names (`EA`, `circular_dichrosim`, `ea_sigma`, ...), so 1.x and 2.0 share one implementation. Constants are in `src/spectralink/core/constants.py` (re-exported by `utils/constants.py`). The 1.x app finds `src/` through `utils/v2_bridge.py` when the package is not installed. The values are interim (adopted 2026-12-17 from the recommendations in `docs/PHYSICS_DECISIONS_2026-12-15.md`); the user will set the final ones after changing the experiment table, at which point processors should build a `MeasurementSetup` from each experiment's metadata. Impedance is set aside (a trial that is on hold). Phase 1's exit still needs the final values and PI-approved golden outputs; candidate golden outputs are made with `tools/golden.py` (Absorption, ABS Temp, EA Voltage and EA Temp so far; no CD data on this machine). The golden tool keeps a private list of experiments in `golden_candidates/experiments/`.
 

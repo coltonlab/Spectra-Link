@@ -1,0 +1,22 @@
+# Lab scan program, one lock-in (SR830 or SR810): wavelength and the lock-in's X, Y, R.
+# Read by colton_xls; a file with several of these column groups side by side is
+# a multi-scan file (multi_scan reader).
+id = "colton_one_lock_in"
+name = "Colton lab scan, one lock-in"
+readers = ["colton_xls", "multi_scan"]
+# The column row must be exactly these cells (trailing empty cells are ignored).
+header = ["Digikrom Spectr.:0 (?)", "X (V)", "Y (V)", "R (V)"]
+# First line after the data; a missing marker means the scan may have stopped early.
+end_marker = "****"
+
+[columns]
+x = "Digikrom Spectr.:0 (?)"
+lock_in_x = "X (V)"
+lock_in_y = "Y (V)"
+lock_in_r = "R (V)"
+
+[units]
+x = "nm"
+lock_in_x = "V"
+lock_in_y = "V"
+lock_in_r = "V"
