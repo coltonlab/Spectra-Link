@@ -13,9 +13,9 @@ We are restructuring it into Spectra-Link 2.0. The target design is in `docs/ARC
 - The repo lives inside OneDrive; if a file is briefly locked, retry rather than working around it.
 - GitHub remote: `SpectraLink` -> https://github.com/coltonlab/Spectra-Link.git
 
-## Current test status (2026-12-15, after Phase 1 items 1-13 and Phase 2)
+## Current test status (2026-12-17, after Phase 1 items 1-13, Phase 2 and the decision brief)
 
-172 pass, 3 xfail on a machine with the local golden sets (170 pass, 1 skip without them: `tests/test_golden_tool.py` verifies the sets in `golden_candidates/`, which are not in git). The 3 strict xfails are the CD/gCD tests: the tests and `circular_dichrosim` encode different calibrations (factor -1.72), and the gCD tests omit the 32980 factor. They are marked `PENDING_CD_DECISION` (strict) until the lab decides; remove the marker when the agreed formula is in. Phase 1's exit (all tests pass, golden outputs approved by the PI) is still open on this point. The open formula questions, with their effect on real files, are in `docs/PHYSICS_DECISIONS_2026-12-15.md`; candidate golden outputs are made with `tools/golden.py`.
+175 pass, 3 xfail on a machine with the local golden sets (173 pass, 1 skip without them: `tests/test_golden_tool.py` verifies the sets in `golden_candidates/`, which are not in git). The 3 strict xfails are the CD/gCD tests: the tests and `circular_dichrosim` encode different calibrations (factor -1.72), and the gCD tests omit the 32980 factor. They are marked `PENDING_CD_DECISION` (strict) until the lab decides; remove the marker when the agreed formula is in. Phase 1's exit (all tests pass, golden outputs approved by the PI) is still open on this point. The open formula questions, with their effect on real files, are in `docs/PHYSICS_DECISIONS_2026-12-15.md`; candidate golden outputs are made with `tools/golden.py`.
 
 CI (`.github/workflows/ci.yml`) runs on every push: `uv sync --locked`, `ruff check`, a syntax/undefined-name ruff pass over everything, `lint-imports`, `pytest`, on Windows and Ubuntu with Python 3.11 and 3.13. Run the same locally with `uv run ...` (see README, Development).
 

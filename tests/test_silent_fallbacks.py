@@ -130,21 +130,77 @@ def test_comparison_shows_processor_error_in_panel(monkeypatch):
 
 
 # --------------------------------------------------------------------------
-# Item 9b: impedance parallel mode never inverts R/X as if it were G/B
+# Item 9b, revised 2026-12-17: the lab's meter writes G and B under the R and
+# X headers (docs/PHYSICS_DECISIONS_2026-12-15.md, section 4a), so Parallel
+# mode reads R/X as G/B again, with a warning the GUI shows. No columns at all
+# is still an error.
 # --------------------------------------------------------------------------
-def test_parallel_mode_without_admittance_columns_raises(tmp_path, monkeypatch):
+def _impedance_processor(tmp_path, monkeypatch, columns):
     import processors.public.read_colton_files as rcf
     from processors.impedance_calibration_processor import ImpedanceCalibrationProcessor
 
-    (tmp_path / "open.csv").write_text("dummy")
-    monkeypatch.setattr(rcf, "read_data_simple",
-                        lambda path: {"F (Hz)": [100.0, 200.0], "R": [10.0, 20.0], "X": [1.0, 2.0]})
-    proc = ImpedanceCalibrationProcessor(SimpleNamespace(base_dir=tmp_path))
-    data = {"data_files": {"open_file": "open.csv"},
-            "global_settings": {"circuit_model": "Parallel"}}
+    (tmp_path / "82pF.csv").write_text("dummy")
+    monkeypatch.setattr(rcf, "read_data_simple", lambda path: columns)
+    return ImpedanceCalibrationProcessor(SimpleNamespace(base_dir=tmp_path))
 
-    with pytest.raises(ValueError, match="set the circuit model to Series"):
+
+def test_parallel_mode_reads_rx_columns_as_admittance_with_warning(tmp_path, monkeypatch):
+    # Row 1 is 82pF n=3.csv at 3323.2 Hz: G = 0, B = 1.721e-6 S, so
+    # Z = 1/(jB) = -j/B = -581057.5 j ohm. Row 2: G = B = 1e-3 S gives
+    # Z = (G - jB)/(G^2 + B^2) = 500 - 500j ohm.
+    proc = _impedance_processor(tmp_path, monkeypatch, {
+        "F (Hz)": [3323.2, 1.0e5], "Z": [1.721e-6, 1.414e-3], "R": [0.0, 1e-3], "X": [1.721e-6, 1e-3]})
+    data = {"data_files": {"open_file": "82pF.csv"}, "global_settings": {"circuit_model": "Parallel"}}
+
+    (trace,) = proc._load_traces_custom(data, {"show_open_scan": True})
+
+    np.testing.assert_allclose(trace["z_real"], [0.0, 500.0], atol=1e-9)
+    np.testing.assert_allclose(trace["z_imag"], [-581057.5247, -500.0], rtol=1e-9)
+    assert "82pF.csv" in proc.last_warning and "section 4" in proc.last_warning
+
+
+def test_series_mode_and_named_admittance_columns_give_no_warning(tmp_path, monkeypatch):
+    proc = _impedance_processor(tmp_path, monkeypatch, {
+        "F (Hz)": [100.0], "R": [10.0], "X": [-5.0], "G": [0.08], "B": [0.04]})
+    for model in ("Series", "Parallel"):
+        data = {"data_files": {"open_file": "82pF.csv"}, "global_settings": {"circuit_model": model}}
+        (trace,) = proc._load_traces_custom(data, {"show_open_scan": True})
+        assert proc.last_warning is None
+    np.testing.assert_allclose([trace["z_real"][0], trace["z_imag"][0]], [10.0, -5.0])   # 1/(0.08 + 0.04j)
+
+
+def test_parallel_mode_without_any_impedance_columns_raises(tmp_path, monkeypatch):
+    proc = _impedance_processor(tmp_path, monkeypatch, {"F (Hz)": [100.0, 200.0], "Z": [10.0, 20.0]})
+    data = {"data_files": {"open_file": "82pF.csv"}, "global_settings": {"circuit_model": "Parallel"}}
+
+    with pytest.raises(ValueError, match="has neither"):
         proc._load_traces_custom(data, {"show_open_scan": True})
+
+
+def test_analysis_tab_shows_processor_warning(monkeypatch):
+    from matplotlib.figure import Figure
+    from PyQt6.QtWidgets import QApplication, QLabel
+    from ui import analysis_tab
+
+    app = QApplication.instance() or QApplication([])  # noqa: F841 (QLabel needs it)
+
+    class WarningProcessor:
+        last_error = None
+        last_warning = None
+
+        def generate_plot(self, figure):
+            self.last_warning = "R and X columns read as G and B"
+            return True
+
+    fake = SimpleNamespace(_current_technique="Impedance Calibration", _current_processor=WarningProcessor(),
+                           status_label=QLabel(), figure=Figure(), canvas=SimpleNamespace(draw=lambda: None))
+    analysis_tab.AnalysisTab.execute_plot(fake)
+    assert "Warning" in fake.status_label.text()
+    assert fake.status_label.toolTip() == "R and X columns read as G and B"
+
+    fake._current_processor.generate_plot = lambda figure: True       # next plot: no warning
+    analysis_tab.AnalysisTab.execute_plot(fake)
+    assert fake.status_label.text() == "Plot updated" and fake.status_label.toolTip() == ""
 
 
 # --------------------------------------------------------------------------
@@ -210,7 +266,7 @@ def test_impedance_plot_failure_reason_is_kept_for_the_gui(tmp_path, monkeypatch
 
     (tmp_path / "open.csv").write_text("dummy")
     monkeypatch.setattr(rcf, "read_data_simple",
-                        lambda path: {"F (Hz)": [100.0, 200.0], "R": [10.0, 20.0], "X": [1.0, 2.0]})
+                        lambda path: {"F (Hz)": [100.0, 200.0], "Z": [10.0, 20.0]})
     proc = ImpedanceCalibrationProcessor(SimpleNamespace(base_dir=tmp_path))
     data = {"data_files": {"open_file": "open.csv"},
             "global_settings": {"circuit_model": "Parallel"},
@@ -219,5 +275,5 @@ def test_impedance_plot_failure_reason_is_kept_for_the_gui(tmp_path, monkeypatch
 
     fig = plt.figure()
     assert proc.generate_plot(fig) is False
-    assert "set the circuit model to Series" in proc.last_error
+    assert "has neither" in proc.last_error
     plt.close(fig)

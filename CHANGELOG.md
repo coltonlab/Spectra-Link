@@ -15,9 +15,7 @@ Every user-visible change, and every change to a physics result, is listed here
   now gaps (with a logged warning). Before, they were computed with a 1e-9
   substitute. Valid points are unchanged; normalisation ignores the gaps.
 - **No silent fallbacks.** An unknown technique, or Photoluminescence, raises
-  a clear error instead of being processed as absorbance. Impedance in Parallel
-  mode without G/B columns raises an error instead of treating R/X as
-  admittance; switch such experiments to the Series circuit model.
+  a clear error instead of being processed as absorbance.
 - **Fits keep their uncertainties.** The absorption, ABS-temperature and EA
   absorption fitters store exact fitted values (no longer rounded to the slider
   grid or clipped to the slider range) and report value ± 1σ from the fit
@@ -30,12 +28,16 @@ Every user-visible change, and every change to a physics result, is listed here
 
 ### Known problems
 
-- **Impedance files do not load in Parallel mode.** The lab's meter writes
-  G and B under the R and X headers (in some files only below about
-  150 kHz), and the circuit model saved with an experiment is not read, so
-  every experiment runs as Parallel and now hits the "needs G and B columns"
-  error above. Switching to Series has no effect for the same reason. Waiting
-  for the lab's answer: `docs/PHYSICS_DECISIONS_2026-12-15.md`, section 4.
+- **Impedance: R and X columns are read as G and B in Parallel mode.** The
+  lab's meter writes G and B under the R and X headers, so Parallel mode
+  reads them that way (as before this branch; an interim change that raised
+  an error instead stopped every impedance file from loading). The Analysis
+  tab now shows a warning when it does this. In files where the meter
+  switches to R and X in ohms (|Z| below about 1 kOhm, usually above
+  150 kHz) those rows are still wrong, and the circuit model saved with an
+  experiment is not read (every experiment runs as Parallel). Waiting for the
+  lab's answer: `docs/PHYSICS_DECISIONS_2026-12-15.md`, section 4. A file
+  with neither G/B nor R/X columns raises an error.
 
 ### Fixed
 

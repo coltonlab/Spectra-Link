@@ -19,6 +19,9 @@ class BaseProcessor:
         self.settings_override: dict | None = None
         # Message of the last failure in generate_plot, for the GUI to show.
         self.last_error: str | None = None
+        # Caveat about the last successful plot (e.g. an assumption made about
+        # the file's columns), for the GUI to show next to "Plot updated".
+        self.last_warning: str | None = None
         self.apply_publication_style()
 
     def apply_publication_style(self):

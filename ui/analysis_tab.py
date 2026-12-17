@@ -314,6 +314,7 @@ class AnalysisTab(QWidget):
             return
 
         self.status_label.setText("Processing…")
+        self.status_label.setToolTip("")
         self.figure.clear()
 
         if self._current_processor is None:
@@ -321,10 +322,17 @@ class AnalysisTab(QWidget):
             return
 
         self._current_processor.last_error = None
+        self._current_processor.last_warning = None
         success = self._current_processor.generate_plot(self.figure)
         if success:
             self.canvas.draw()
-            self.status_label.setText("Plot updated")
+            warning = getattr(self._current_processor, "last_warning", None)
+            if warning:
+                # Full text in the tooltip: a long label would widen the window.
+                self.status_label.setText("Plot updated. Warning: hover here for details.")
+                self.status_label.setToolTip(warning)
+            else:
+                self.status_label.setText("Plot updated")
         else: # If generate_plot returned False
             reason = getattr(self._current_processor, "last_error", None)
             self.status_label.setText(

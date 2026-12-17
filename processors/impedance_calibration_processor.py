@@ -144,6 +144,7 @@ class ImpedanceCalibrationProcessor(BaseProcessor):
 
         traces = []
         trace_by_type = {}
+        read_as_admittance: list[str] = []   # Parallel-mode files whose R/X columns were read as G/B
         for scan_type, (file_key, toggle_key) in scan_keys.items():
             should_plot = settings.get(toggle_key, True)
             rel_path = data_files.get(file_key)
@@ -176,13 +177,20 @@ class ImpedanceCalibrationProcessor(BaseProcessor):
                 imag_key = self._find_column(data_dict, ("B", "B (S)", "Susceptance"))
 
             if not is_series_mode and (not real_key or not imag_key):
-                # Parallel mode needs admittance (G, B). Using R/X here would
-                # invert an impedance as if it were an admittance: wrong Z.
-                raise ValueError(
-                    f"Parallel circuit model needs conductance G and susceptance B columns, "
-                    f"but {Path(rel_path).name} has none (columns: {list(data_dict.keys())}). "
-                    f"If this file was measured in series mode (R, X), set the circuit model to Series."
-                )
+                # The lab's meter writes G and B under the R and X headers
+                # (docs/PHYSICS_DECISIONS_2026-12-15.md, section 4a), so in
+                # Parallel mode R/X are read as G/B, as before Phase 1 item 9.
+                # In files where the meter switches to R/X for low |Z| (about
+                # 1 kOhm, usually above 150 kHz) those rows come out wrong; the
+                # warning says so until the lab decides how to tell them apart.
+                real_key = self._find_column(data_dict, ("R", "R (Ohm)", "R (Ω)", "Resistance"))
+                imag_key = self._find_column(data_dict, ("X", "X (Ohm)", "X (Ω)", "Reactance"))
+                if not real_key or not imag_key:
+                    raise ValueError(
+                        f"Parallel circuit model needs G and B columns (or R and X columns holding G and B), "
+                        f"but {Path(rel_path).name} has neither (columns: {list(data_dict.keys())})."
+                    )
+                read_as_admittance.append(Path(rel_path).name)
 
             if f_key and real_key and imag_key:
                 f_vals = np.asarray(data_dict[f_key], dtype=np.float64)
@@ -255,7 +263,22 @@ class ImpedanceCalibrationProcessor(BaseProcessor):
             else:
                 logger.warning("Skipping calibrated sample trace because one or more required scans were not loaded.")
 
+        self.last_warning = self.admittance_columns_warning(read_as_admittance)
+        if self.last_warning:
+            logger.warning(self.last_warning)
         return traces
+
+    @staticmethod
+    def admittance_columns_warning(file_names) -> str | None:
+        """User-facing caveat when R/X columns were read as G/B (Parallel mode), else None."""
+        if not file_names:
+            return None
+        return (
+            f"Parallel model: R and X columns read as conductance G and susceptance B (S) in "
+            f"{', '.join(file_names)}. Rows where the meter recorded R and X in ohms instead "
+            f"(|Z| below about 1 kOhm, usually above 150 kHz) are wrong until the lab decides "
+            f"(docs/PHYSICS_DECISIONS_2026-12-15.md, section 4)."
+        )
 
     def generate_plot(self, figure, ax=None, path=None, **kwargs) -> bool:
         try:

@@ -16,7 +16,7 @@ Each section gives what the code computes today, the alternatives, and what each
 | 1 | EA: log base, modulation and DC factors, sign | +1000·ln(1 + X/T) | −1000·s·log10(1 + c_ac·X / (c_dc·T)), with c_ac, c_dc, s set per setup | factor 0.8 to 3.6 in magnitude, plus sign (Section 1) | |
 | 2 | CD calibration: PEM retardation, √2 direction, DC measurement, sign | 32982 / (ln10·J1(0.383π)) · X / (√2·V) | the derived form with the lab's PEM setting and DC method | factor 0.77 to 1.92, plus sign (Section 2) | |
 | 3 | gCD: constant and masking | θ / (32980·A); tests omit 32980 | g = ΔA / A, one constant 32982.1, mask where A is small | 32980 vs 32982: 6×10⁻⁵ relative; the rest follows #2 | |
-| 4 | Impedance: what the R/X columns hold, capacitance sign and model | C = 1/(ωZ″) | C_s = −1/(ωZ″), C_p = B/ω; record the meter mode | sign of every capacitance; 1.x currently cannot load the lab's impedance files (Section 4) | |
+| 4 | Impedance: what the R/X columns hold, capacitance sign and model | C = 1/(ωZ″) | C_s = −1/(ωZ″), C_p = B/ω; record the meter mode | sign of every capacitance; high-frequency rows of some files misread (Section 4) | |
 | 5 | Absorbance: no blank, negative signals | no blank: I₀ = 1; uses \|V\| | raise an error without a blank; no \|V\| | 1.80 OD becomes 3.32 OD at 400 nm without the blank (Section 5) | |
 
 ---
@@ -133,14 +133,16 @@ The experiment editor saves the circuit model under `parameters.circuit_model`. 
 
 Item 9 made Parallel mode raise an error when a file has no columns named G and B, on the assumption that R and X columns hold impedance. The real files hold G and B under the R/X headers, and with 4b every experiment runs as Parallel. So **the 1.x app currently cannot load the lab's impedance files**: the experiment "test Z_C" fails with "Parallel circuit model needs conductance G and susceptance B columns". Before item 9, Parallel read R/X as G/B, which is right for the G/B rows and wrong for the R/X rows of mixed files.
 
+**Update 2026-12-17:** the pre-item-9 reading is restored, so the lab's files load again. When Parallel mode reads R/X as G/B, the Analysis tab shows a warning that names the files. The R/X rows of mixed files are still wrong, and 4b is still open.
+
 What each path gives for `JustCapacitor2 n=5.csv`:
 
 | | 1.02 kHz (G/B row) | 1.06 MHz (R/X row) |
 | --- | --- | --- |
 | From the data | +931.7 pF | +881.4 pF |
-| 1.x Parallel, before item 9 | −931.8 pF | 2.6×10⁷ pF |
+| 1.x Parallel, before item 9 and again from 2026-12-17 | −931.8 pF | 2.6×10⁷ pF |
 | 1.x Series | 2.6×10¹³ pF | −881.4 pF |
-| 1.x Parallel, now | error | error |
+| 1.x Parallel, 2026-12-15 to 12-17 | error | error |
 
 ### 4d. Capacitance sign and model
 
@@ -214,4 +216,4 @@ For each approved formula:
 3. Any stale tests are rewritten. For CD and gCD, the `PENDING_CD_DECISION` marker is removed.
 4. Candidate golden sets are made from real files and sent for approval.
 
-Phase 1 is done when all tests pass (today: 172 pass and 3 strict xfail, all CD/gCD) and the PI has approved golden sets for every technique.
+Phase 1 is done when all tests pass (on 2026-12-17: 175 pass and 3 strict xfail, all CD/gCD) and the PI has approved golden sets for every technique.
