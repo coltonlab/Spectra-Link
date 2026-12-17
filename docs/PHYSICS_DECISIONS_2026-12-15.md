@@ -1,6 +1,6 @@
 # Physics decisions for Phase 1: brief for the PI
 
-Date: 2026-12-15. Status: **open, waiting for the lab's answers. No formula in the code has been changed.**
+Date: 2026-12-15. Status (2026-12-17): **interim answers adopted** for questions 1, 2, 3 and 5, following the recommendations below. The equations and their setup values are at the top of `processors/public/colton_math_functions.py` (`MeasurementSetup`). The final values come after the experiment-table change. Question 4 (impedance) is set aside.
 
 Phase 1 of the restructure (`docs/ARCHITECTURE.md`) ends when all tests pass and the PI has approved golden outputs: reference results computed from real lab files, which the new code must reproduce exactly. Two things block that:
 
@@ -11,13 +11,13 @@ Each section gives what the code computes today, the alternatives, and what each
 
 ## Decisions needed
 
-| # | Question | Code today | Recommendation | Effect on real data | Lab answer |
-| --- | --- | --- | --- | --- | --- |
-| 1 | EA: log base, modulation and DC factors, sign | +1000·ln(1 + X/T) | −1000·s·log10(1 + c_ac·X / (c_dc·T)), with c_ac, c_dc, s set per setup | factor 0.8 to 3.6 in magnitude, plus sign (Section 1) | |
-| 2 | CD calibration: PEM retardation, √2 direction, DC measurement, sign | 32982 / (ln10·J1(0.383π)) · X / (√2·V) | the derived form with the lab's PEM setting and DC method | factor 0.77 to 1.92, plus sign (Section 2) | |
-| 3 | gCD: constant and masking | θ / (32980·A); tests omit 32980 | g = ΔA / A, one constant 32982.1, mask where A is small | 32980 vs 32982: 6×10⁻⁵ relative; the rest follows #2 | |
-| 4 | Impedance: what the R/X columns hold, capacitance sign and model | C = 1/(ωZ″) | C_s = −1/(ωZ″), C_p = B/ω; record the meter mode | sign of every capacitance; high-frequency rows of some files misread (Section 4) | |
-| 5 | Absorbance: no blank, negative signals | no blank: I₀ = 1; uses \|V\| | raise an error without a blank; no \|V\| | 1.80 OD becomes 3.32 OD at 400 nm without the blank (Section 5) | |
+| # | Question                                                             | Code today                                  | Recommendation                                                              | Effect on real data                                                              | Lab answer                                                                                            |
+| - | -------------------------------------------------------------------- | ------------------------------------------- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| 1 | EA: log base, modulation and DC factors, sign                        | +1000·ln(1 + X/T)                          | −1000·s·log10(1 + c_ac·X / (c_dc·T)), with c_ac, c_dc, s set per setup | factor 0.8 to 3.6 in magnitude, plus sign (Section 1)                            | Interim, 2026-12-17: adopted with c_ac = √2, c_dc = π/√2, s = −1 (the sign plots already had). Final values after the experiment-table change. |
+| 2 | CD calibration: PEM retardation, √2 direction, DC measurement, sign | 32982 / (ln10·J1(0.383π)) · X / (√2·V) | the derived form with the lab's PEM setting and DC method                   | factor 0.77 to 1.92, plus sign (Section 2)                                       | The 0.383 is the setting we usually use but we could have it somewhere that allows us to chnage that. Done 2026-12-17: `MeasurementSetup.pem_retardation_waves` (default 0.383 waves); interim c_ac = √2, c_dc = π/√2, s = +1. |
+| 3 | gCD: constant and masking                                            | θ / (32980·A); tests omit 32980           | g = ΔA / A, one constant 32982.1, mask where A is small                    | 32980 vs 32982: 6×10⁻⁵ relative; the rest follows #2                          | Interim, 2026-12-17: adopted with K = 32982.1; masking threshold A_min = 0 OD until set. |
+| 4 | Impedance: what the R/X columns hold, capacitance sign and model     | C = 1/(ωZ″)                               | C_s = −1/(ωZ″), C_p = B/ω; record the meter mode                        | sign of every capacitance; high-frequency rows of some files misread (Section 4) | Set aside 2026-12-17: the impedance work was a trial and is on hold. |
+| 5 | Absorbance: no blank, negative signals                               | no blank: I₀ = 1; uses \|V\|               | raise an error without a blank; no \|V\|                                    | 1.80 OD becomes 3.32 OD at 400 nm without the blank (Section 5)                  | Adopted 2026-12-17: a blank is required, and signals are used as measured (A2 and A3: yes). |
 
 ---
 
@@ -29,23 +29,23 @@ Each section gives what the code computes today, the alternatives, and what each
 
 ΔT/T = c_ac·X / (c_dc·T)
 
-| Factor | Value | When |
-| --- | --- | --- |
-| c_ac | √2 | lock-in X is RMS, ΔA = amplitude of the detected harmonic |
-| c_ac | 2√2 | sine field, quadratic response, 2f detection, ΔA = peak field minus zero field |
-| c_ac | π/√2 | unipolar square-wave field, 1f detection |
-| c_dc | 1 | T measured with a DC voltmeter |
-| c_dc | π/√2 | T measured as lock-in R of chopped light (50 % chopper) |
+| Factor | Value  | When                                                                            |
+| ------ | ------ | ------------------------------------------------------------------------------- |
+| c_ac   | √2    | lock-in X is RMS, ΔA = amplitude of the detected harmonic                      |
+| c_ac   | 2√2   | sine field, quadratic response, 2f detection, ΔA = peak field minus zero field |
+| c_ac   | π/√2 | unipolar square-wave field, 1f detection                                        |
+| c_dc   | 1      | T measured with a DC voltmeter                                                  |
+| c_dc   | π/√2 | T measured as lock-in R of chopped light (50 % chopper)                         |
 
 **Effect on a real file.** EA voltage series of 2026-02-17 (`Data/2026-02-17`, 16 K), at 435 nm, in mOD. The alternatives use ΔA = −log10(1 + ΔT/T) with s = +1:
 
-| Voltage | Code | log10 only | RMS AC, voltmeter DC | RMS AC, chopped DC | 2f sine, peak field, voltmeter DC | 2f sine, peak field, chopped DC |
-| --- | --- | --- | --- | --- | --- | --- |
-| 100 V | −0.817 | +0.355 | +0.502 | +0.226 | +1.005 | +0.452 |
-| 200 V | −2.788 | +1.211 | +1.714 | +0.771 | +3.434 | +1.542 |
-| 300 V | −5.423 | +2.355 | +3.335 | +1.498 | +6.695 | +3.001 |
-| 350 V | −7.285 | +3.164 | +4.481 | +2.012 | +9.009 | +4.032 |
-| code ÷ case | 1 | −2.30 | −1.63 | −3.62 | −0.81 | −1.81 |
+| Voltage      | Code    | log10 only | RMS AC, voltmeter DC | RMS AC, chopped DC | 2f sine, peak field, voltmeter DC | 2f sine, peak field, chopped DC |
+| ------------ | ------- | ---------- | -------------------- | ------------------ | --------------------------------- | ------------------------------- |
+| 100 V        | −0.817 | +0.355     | +0.502               | +0.226             | +1.005                            | +0.452                          |
+| 200 V        | −2.788 | +1.211     | +1.714               | +0.771             | +3.434                            | +1.542                          |
+| 300 V        | −5.423 | +2.355     | +3.335               | +1.498             | +6.695                            | +3.001                          |
+| 350 V        | −7.285 | +3.164     | +4.481               | +2.012             | +9.009                            | +4.032                          |
+| code ÷ case | 1       | −2.30     | −1.63               | −3.62             | −0.81                            | −1.81                          |
 
 For signals this small (ΔT/T ≈ 10⁻⁴) each case is a constant factor, the same at every wavelength and voltage, so the shape of the spectra and the K-analysis exponents do not change. Absolute magnitudes, and anything compared with literature values, do.
 
@@ -71,14 +71,14 @@ The three disagreements are the PEM argument (0.383π rad or 2π·0.383 rad), wh
 
 **Effect.** θ = K·X/V, so every version differs from the code by a constant factor, the same for every file:
 
-| Version | K | ÷ code |
-| --- | --- | --- |
-| Current code | 20 293 | 1 |
-| Tests and old commented-out code | −34 814 | −1.716 |
-| Derived: PEM at 0.383 waves (J1 = 0.519), voltmeter DC | 39 046 | +1.924 |
-| Derived: PEM at 0.383 waves, chopped DC (lock-in R) | 17 577 | +0.866 |
-| Derived: PEM at J1 maximum (0.293 waves, J1 = 0.582), voltmeter DC | 34 814 | +1.716 |
-| Derived: PEM at J1 maximum, chopped DC | 15 672 | +0.772 |
+| Version                                                            | K        | ÷ code |
+| ------------------------------------------------------------------ | -------- | ------- |
+| Current code                                                       | 20 293   | 1       |
+| Tests and old commented-out code                                   | −34 814 | −1.716 |
+| Derived: PEM at 0.383 waves (J1 = 0.519), voltmeter DC             | 39 046   | +1.924  |
+| Derived: PEM at 0.383 waves, chopped DC (lock-in R)                | 17 577   | +0.866  |
+| Derived: PEM at J1 maximum (0.293 waves, J1 = 0.582), voltmeter DC | 34 814   | +1.716  |
+| Derived: PEM at J1 maximum, chopped DC                             | 15 672   | +0.772  |
 
 Each old version matches a different hardware assumption. The tests' magnitude is exactly the derived value for a PEM at the J1 maximum with a voltmeter DC (J1(0.587π) = 0.58186). The current code is about 13 % below the derived value for 0.383 waves with a chopped lock-in DC. So the question is which setup the lab actually uses, not which algebra is right.
 
@@ -88,7 +88,7 @@ Each old version matches a different hardware assumption. The tests' magnitude i
 
 **Recommendation.** Use the derived form with δ₀, c_dc and s as setup settings, and check the overall factor once against a reference sample of known CD (C4). That check matters more than the algebra: a trapezoidal chopper waveform changes the factor, and a PEM that does not track the wavelength changes it differently at each wavelength.
 
-**Tests.** The three CD/gCD tests are marked `PENDING_CD_DECISION` (strict xfail). Once the formula is approved they are rewritten from the approved formula with a hand-calculated value, and the marker is removed.
+**Tests.** Done 2026-12-17: the three CD/gCD tests were rewritten from the adopted formula with hand-calculated values, and the `PENDING_CD_DECISION` marker is gone.
 
 ---
 
@@ -114,12 +114,12 @@ This section has three findings from the real files besides the formula question
 
 The meter's csv files have the columns `F (Hz), Z, Phi (or Theta), R, X, L, C`. In the capacitor files in `Data/`, the R and X columns often hold conductance G and susceptance B in siemens, and in some files their meaning changes partway through the frequency sweep:
 
-| File | Z and phase columns | R and X columns hold | C from the data, 1 kHz to 1 MHz |
-| --- | --- | --- | --- |
-| `82pF n=3.csv` | \|Y\| in S, phase +90° | G, B in every row | 82.43 to 82.31 pF |
-| `2026-07-10/JustCapacitor3 n=5.csv` | \|Y\| in S, phase +89° | G, B in every row | 931.5 to 881.3 pF |
-| `2026-07-10/JustCapacitor2 n=5.csv` | \|Z\| in Ω, phase −89° | G, B up to 155 kHz; R, X in Ω from 179 kHz | 931.7 to 881.4 pF |
-| `2026-07-10/JustCapacitor n=5.csv` | \|Z\| in Ω, phase −90° | G, B up to 133 kHz; R, X from 155 kHz | 995.3 to 953.8 pF |
+| File                                  | Z and phase columns       | R and X columns hold                        | C from the data, 1 kHz to 1 MHz |
+| ------------------------------------- | ------------------------- | ------------------------------------------- | ------------------------------- |
+| `82pF n=3.csv`                      | \|Y\| in S, phase +90°   | G, B in every row                           | 82.43 to 82.31 pF               |
+| `2026-07-10/JustCapacitor3 n=5.csv` | \|Y\| in S, phase +89°   | G, B in every row                           | 931.5 to 881.3 pF               |
+| `2026-07-10/JustCapacitor2 n=5.csv` | \|Z\| in Ω, phase −89° | G, B up to 155 kHz; R, X in Ω from 179 kHz | 931.7 to 881.4 pF               |
+| `2026-07-10/JustCapacitor n=5.csv`  | \|Z\| in Ω, phase −90° | G, B up to 133 kHz; R, X from 155 kHz       | 995.3 to 953.8 pF               |
 
 "C from the data" is B/ω in the G/B rows and −1/(ωX) in the R/X rows. The two agree where they meet, and the file named 82 pF gives 82.4 pF. Hand check, `82pF n=3.csv` at 3323.2 Hz: the X column holds 1.721×10⁻⁶, and 1.721×10⁻⁶ / (2π·3323.2 Hz) = 82.4 pF. JustCapacitor2 and JustCapacitor3 give the same capacitance (931.7 and 931.5 pF at 1 kHz), so they look like one capacitor measured in two modes *(inferred)*.
 
@@ -137,12 +137,12 @@ Item 9 made Parallel mode raise an error when a file has no columns named G and 
 
 What each path gives for `JustCapacitor2 n=5.csv`:
 
-| | 1.02 kHz (G/B row) | 1.06 MHz (R/X row) |
-| --- | --- | --- |
-| From the data | +931.7 pF | +881.4 pF |
-| 1.x Parallel, before item 9 and again from 2026-12-17 | −931.8 pF | 2.6×10⁷ pF |
-| 1.x Series | 2.6×10¹³ pF | −881.4 pF |
-| 1.x Parallel, 2026-12-15 to 12-17 | error | error |
+|                                                       | 1.02 kHz (G/B row) | 1.06 MHz (R/X row) |
+| ----------------------------------------------------- | ------------------ | ------------------ |
+| From the data                                         | +931.7 pF          | +881.4 pF          |
+| 1.x Parallel, before item 9 and again from 2026-12-17 | −931.8 pF         | 2.6×10⁷ pF       |
+| 1.x Series                                            | 2.6×10¹³ pF     | −881.4 pF         |
+| 1.x Parallel, 2026-12-15 to 12-17                     | error              | error              |
 
 ### 4d. Capacitance sign and model
 
@@ -155,6 +155,7 @@ What each path gives for `JustCapacitor2 n=5.csv`:
 **Questions** (draft §5): Z1 which instrument and software write these files? Z5 (new) what decides whether the R/X columns hold G/B, and can the mode be written into the file? Z2 should "Capacitance" be C_s in series mode and C_p in parallel mode? Z3 what is the "Known Load" file? Z4 are all scans always on the same frequency list?
 
 **Recommendation.**
+
 - Formula: C_s = −1/(ωZ″) in series mode and C_p = B/ω in parallel mode.
 - Columns: interpret each row from the meter's recorded mode once Z5 is answered. Until then, either restore the pre-item-9 reading (Parallel reads R/X as G/B, with a visible warning that it assumes this), or keep the error. The first makes the lab's files load again in 1.x, but gives wrong values for the R/X rows of mixed files above about 150 kHz.
 - Fix 4b so the saved circuit model is used.
@@ -186,14 +187,15 @@ What each path gives for `JustCapacitor2 n=5.csv`:
 
 **Ready for review: Absorption.** This formula is not in question (with a blank, A = −log10(V_sample / V_blank), blank interpolated onto the sample wavelengths).
 
-| Set | Inputs | Points | Range | A (OD) |
-| --- | --- | --- | --- | --- |
-| Absorption - ABS test | `2026-05-06`: Transmission 16 K, Blank 295 K | 251 | 350 to 600 nm | 0.095 to 1.803 |
-| Absorption - sdjfsjdf | `2026-02-17`: Trans 16 K, Blank 16 K | 251 | 350 to 600 nm | 0.085 to 1.093 |
+| Set                   | Inputs                                         | Points | Range         | A (OD)         |
+| --------------------- | ---------------------------------------------- | ------ | ------------- | -------------- |
+| Absorption - ABS test | `2026-05-06`: Transmission 16 K, Blank 295 K | 251    | 350 to 600 nm | 0.095 to 1.803 |
+| Absorption - sdjfsjdf | `2026-02-17`: Trans 16 K, Blank 16 K         | 251    | 350 to 600 nm | 0.085 to 1.093 |
 
 "ABS test" pairs a 295 K blank with a 16 K sample, so it checks the code, not a physical spectrum. Both sets verify.
 
 **Not yet possible:**
+
 - EA Voltage and EA Temp Series: wait for decision 1.
 - CD Series: waits for decisions 2 and 3, and needs a raw CD experiment from the lab.
 - Impedance Calibration: waits for decision 4.
@@ -202,6 +204,7 @@ What each path gives for `JustCapacitor2 n=5.csv`:
 **How to approve a set.** Plot `trace_0.csv` against what you expect for that sample, then in its `manifest.json` set `"status": "approved"` and `"approved_by": "<name>, <date>"`. From then on the 2.0 code must reproduce the set within the tolerance (Phase 3's exit), and any change to an approved number needs a new decision.
 
 **Questions for the PI:**
+
 - P1. Are the two absorption candidates acceptable references, or should they come from a published dataset?
 - P2. Where should approved sets live: in the repository (which then holds lab-derived data), or on lab storage, with the tests skipping when they are absent?
 
@@ -216,4 +219,4 @@ For each approved formula:
 3. Any stale tests are rewritten. For CD and gCD, the `PENDING_CD_DECISION` marker is removed.
 4. Candidate golden sets are made from real files and sent for approval.
 
-Phase 1 is done when all tests pass (on 2026-12-17: 175 pass and 3 strict xfail, all CD/gCD) and the PI has approved golden sets for every technique.
+Phase 1 is done when all tests pass (on 2026-12-17: 198 pass, none expected to fail) and the PI has approved golden sets for every technique. EA and CD golden sets wait for the final setup values.

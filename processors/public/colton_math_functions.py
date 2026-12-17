@@ -6,17 +6,176 @@ from scipy.signal import savgol_filter, find_peaks
 import scipy.special as sps
 from scipy.optimize import minimize, curve_fit
 from scipy.interpolate import CubicSpline
+from dataclasses import dataclass
 from utils.app_logger import logger
-
-'''Calculates the EA signal with the input ea data and transmission data '''
-def EA(voltage_X, trans):
-    # Assumes inputs are now raw NumPy arrays
-    return np.log(1 + voltage_X / trans) * 1000 # Removed negetive sign due to phase shift in the data, this is just a convention and can be changed back if desired.
+from utils.constants import ELLIPTICITY_MDEG_PER_OD
 
 
-'''Calculate circular dichroism in millidegrees from the AC and DC signals.'''
-def circular_dichrosim(AC, DC):
-    return (32982 / (np.log(10) * sps.j1(0.383 * np.pi))) * (AC / (DC * np.sqrt(2)))
+# ══════════════════════════════════════════════════════════════════════════════
+# PHYSICS EQUATIONS
+#
+# Every formula that turns measured voltages into a physics quantity is here:
+#
+#   absorbance          A     = -log10(V_sample / V_blank)                          [OD]
+#   EA                  ΔA    = -1000 · s_EA · log10(1 + c_ac·X / (c_dc·T))         [mOD]
+#   circular_dichrosim  θ     = s_CD · K · c_ac·X / (ln10 · J1(δ0) · c_dc·V)        [mdeg]
+#   dissymmetry_factor  g     = ΔA / A = θ / (K · A)                                [-]
+#
+#   K = 1000·(180/π)·(ln10/4) = 32982.1 mdeg/OD (utils/constants.py)
+#
+# The setup values (c_ac, c_dc, δ0, s_EA, s_CD, A_min) are in MeasurementSetup
+# below. Derivations: docs/PHYSICS_CONVENTIONS_DRAFT.md; the decisions and
+# their effect on real files: docs/PHYSICS_DECISIONS_2026-12-15.md.
+# Changing a formula or a setup value changes physics results: it needs the
+# PI's approval, a hand-calculated test and a CHANGELOG entry (CLAUDE.md).
+# ══════════════════════════════════════════════════════════════════════════════
+
+@dataclass(frozen=True)
+class MeasurementSetup:
+    """How one setup measures its signals; the instrument factors in the equations.
+
+    Interim values, adopted 2026-12-17 from the recommendations in
+    docs/PHYSICS_DECISIONS_2026-12-15.md, until the experiment table records
+    each setup. Then build one ``MeasurementSetup`` per experiment from its
+    metadata and pass it to the functions below.
+
+    ac_factor (c_ac)
+        Converts the AC lock-in reading to the signal amplitude. The SR810/
+        SR830 report RMS, and amplitude = √2 · RMS, so c_ac = √2. (A sine field
+        with 2f detection, reporting ΔA at peak field, would need 2√2.)
+    dc_factor (c_dc)
+        Converts the DC reading to the true DC level. The Trans files are
+        lock-in readings (R) of light chopped with a 50 % duty cycle: the
+        square wave's fundamental has RMS (√2/π)·V_DC, so V_DC = (π/√2)·R and
+        c_dc = π/√2 = 2.2214. A DC voltmeter would give c_dc = 1.
+    pem_retardation_waves
+        Peak retardation of the photoelastic modulator, in waves. 0.383 waves
+        (δ0 = 2π·0.383 = 2.406 rad, where J0(δ0) ≈ 0 and J1(δ0) = 0.5188) is the
+        standard CD setting.
+    ea_sign, cd_sign (s_EA, s_CD)
+        ±1, fixed once per setup from a sample of known sign. Interim: the
+        signs the plots had before 2026-12-17 (EA: -1, the minus sign removed
+        "due to phase shift in the data"; CD: +1).
+    gcd_min_absorbance (A_min, OD)
+        g is undefined where the absorbance is small; points with A ≤ A_min
+        become gaps. Interim 0: only A ≤ 0 is masked.
+    """
+
+    ac_factor: float = float(np.sqrt(2.0))
+    dc_factor: float = float(np.pi / np.sqrt(2.0))
+    pem_retardation_waves: float = 0.383
+    ea_sign: int = -1
+    cd_sign: int = +1
+    gcd_min_absorbance: float = 0.0
+
+    def __post_init__(self):
+        for name in ("ac_factor", "dc_factor", "pem_retardation_waves"):
+            value = getattr(self, name)
+            if not (np.isfinite(value) and value > 0):
+                raise ValueError(f"MeasurementSetup.{name} must be a positive number, got {value!r}.")
+        for name in ("ea_sign", "cd_sign"):
+            if getattr(self, name) not in (-1, 1):
+                raise ValueError(f"MeasurementSetup.{name} must be +1 or -1, got {getattr(self, name)!r}.")
+        if not (np.isfinite(self.gcd_min_absorbance) and self.gcd_min_absorbance >= 0):
+            raise ValueError(f"MeasurementSetup.gcd_min_absorbance must be >= 0 OD, got {self.gcd_min_absorbance!r}.")
+
+    @property
+    def pem_retardation_rad(self) -> float:
+        """Peak PEM retardation δ0 in radians: δ0 = 2π · (retardation in waves)."""
+        return 2.0 * np.pi * self.pem_retardation_waves
+
+
+#: The setup used when a processor does not pass its own (all of them, for now).
+DEFAULT_SETUP = MeasurementSetup()
+
+
+def absorbance_from_ratio(ratio) -> np.ndarray:
+    """Absorbance in OD from the transmitted-intensity ratio I / I0.
+
+    Beer-Lambert: I = I0 · 10^(-A), so A = -log10(I / I0). With the same
+    detector and gain for the sample and blank scans, the voltage ratio
+    V_sample / V_blank equals the intensity ratio, and any chopper factor
+    cancels.
+
+    A is defined only for 0 < I/I0 < ∞. Other points (zero or negative
+    signal, zero blank, NaN) are NaN: a gap in the plot. The signals are not
+    replaced by their absolute values, so a negative (mis-phased) signal shows
+    as a gap instead of a valid-looking absorbance.
+
+    Hand check: I/I0 = 0.1 -> 1 OD; I/I0 = 0.5 -> 0.30103 OD.
+    """
+    ratio = np.asarray(ratio, dtype=float)
+    valid = np.isfinite(ratio) & (ratio > 0)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(valid, -np.log10(np.where(valid, ratio, 1.0)), np.nan)
+
+
+def EA(voltage_X, trans, setup: MeasurementSetup = DEFAULT_SETUP):
+    """Electroabsorption ΔA in mOD from the AC lock-in X and the DC transmission T.
+
+    ΔA = -1000 · s_EA · log10(1 + c_ac·X / (c_dc·T))   [mOD]
+
+    voltage_X: phased lock-in X of the field-modulated scan (V, RMS).
+    trans: transmission T of the Trans scan, lock-in R (V), on the same
+    wavelengths. Points where T = 0 should already be NaN (mask_zero_dc).
+
+    Derivation: with T(F) = I0·10^(-A(F)), T(F)/T(0) = 10^(-ΔA), so
+    ΔA = -log10(1 + ΔT/T) in OD, ×1000 for mOD. The measured ratio is
+    ΔT/T = c_ac·X / (c_dc·T) (see MeasurementSetup), and s_EA fixes the sign
+    of the lock-in phase. For small signals ΔA ≈ -(1000/ln10)·s_EA·ΔT/T.
+    (Before 2026-12-17 the code used +1000·ln(1 + X/T), with no instrument
+    factors: 2.303·π/2 = 3.62 times larger.)
+
+    Hand check (default setup): X/T = -1e-3 gives ΔT/T = -(2/π)·1e-3 =
+    -6.3662e-4 and ΔA = +1000·log10(1 - 6.3662e-4) = -0.276568 mOD.
+    """
+    ratio = setup.ac_factor * np.asarray(voltage_X, dtype=float) / (setup.dc_factor * np.asarray(trans, dtype=float))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return -1000.0 * setup.ea_sign * np.log1p(ratio) / np.log(10.0)
+
+
+def circular_dichrosim(AC, DC, setup: MeasurementSetup = DEFAULT_SETUP):
+    """Circular dichroism θ in millidegrees from the PEM 1f lock-in X and the DC level.
+
+    θ = s_CD · K · c_ac·X / (ln10 · J1(δ0) · c_dc·V)   [mdeg],  K = 32982.1 mdeg/OD
+
+    AC: phased lock-in X at the PEM frequency (V, RMS). DC: lock-in R of the
+    Trans scan (V), on the same wavelengths.
+
+    Derivation: light through a polarizer at 45° and a PEM of retardation
+    δ(t) = δ0·sin ωt alternates between circular polarizations, so
+    I(t) ≈ I_DC·[1 - (ln10/2)·ΔA·sin δ(t)] for ΔA = A_L - A_R ≪ 1. The
+    Jacobi-Anger expansion sin(δ0 sin ωt) = 2·J1(δ0)·sin ωt + ... gives a 1f
+    amplitude I_1f = ln10 · J1(δ0) · I_DC · ΔA. With I_1f = c_ac·X and
+    I_DC = c_dc·V, ΔA = c_ac·X / (ln10·J1(δ0)·c_dc·V), and θ = K·ΔA.
+    (Before 2026-12-17 the code used 32982/(ln10·J1(0.383π))·X/(√2·V):
+    1/0.866 times the value here.)
+
+    Hand check (default setup): X = 0.1 V, V = 2 V gives
+    θ = 32982.1 · √2·0.1 / (2.302585 · 0.518794 · 2.221441·2) = 878.856 mdeg.
+    """
+    delta_a = (setup.ac_factor * np.asarray(AC, dtype=float)) / (
+        np.log(10.0) * sps.j1(setup.pem_retardation_rad) * setup.dc_factor * np.asarray(DC, dtype=float)
+    )
+    return setup.cd_sign * ELLIPTICITY_MDEG_PER_OD * delta_a
+
+
+def dissymmetry_factor(cd_mdeg, absorbance_od, setup: MeasurementSetup = DEFAULT_SETUP):
+    """Kuhn dissymmetry factor g = ΔA / A from CD in mdeg and absorbance in OD.
+
+    g = ΔA / A = θ / (K · A),  K = 32982.1 mdeg/OD   [dimensionless]
+
+    Derivation: g = (A_L - A_R) / ((A_L + A_R)/2) = ΔA / A, and ΔA = θ / K
+    (the same K as circular_dichrosim, so it cancels). Where A ≤ A_min or is
+    not finite, g is NaN (a gap) rather than diverging.
+
+    Hand check: θ = 329.821 mdeg (ΔA = 0.01 OD), A = 1 OD -> g = 0.01.
+    """
+    cd_mdeg = np.asarray(cd_mdeg, dtype=float)
+    absorbance_od = np.asarray(absorbance_od, dtype=float)
+    valid = np.isfinite(absorbance_od) & (absorbance_od > setup.gcd_min_absorbance)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.where(valid, (cd_mdeg / ELLIPTICITY_MDEG_PER_OD) / np.where(valid, absorbance_od, 1.0), np.nan)
 
 
 

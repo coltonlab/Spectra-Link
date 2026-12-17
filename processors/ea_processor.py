@@ -35,7 +35,7 @@ class EAProcessor(BaseProcessor):
 
         # 1. Load DC Transmission (Denominator for EA)
         dc_file = data_files.get("transmission_file")
-        wl_dc, int_dc = self.load_raw_data(dc_file)
+        wl_dc, int_dc = self.load_raw_data(dc_file, priority=self.DC_COLUMN_PRIORITY)   # T = lock-in R
         if wl_dc is None:
             return []
 
@@ -104,7 +104,7 @@ class EAProcessor(BaseProcessor):
             if wl_ac is not None:
                 # Interpolate DC onto AC wavelengths
                 int_dc_interp = self.mask_zero_dc(np.interp(wl_ac, wl_dc, int_dc), "(EA Voltage Series)")
-                # Use public math function: EA = -log(1 + AC/DC) * 1000
+                # EA in mOD: cmf.EA (equations at the top of colton_math_functions.py)
                 ea_vals = cmf.EA(int_ac, int_dc_interp)
                 
                 # Extract numeric value for colormap mapping

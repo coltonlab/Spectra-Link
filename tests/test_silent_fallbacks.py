@@ -236,9 +236,9 @@ def test_valid_points_are_bit_identical_to_old_formula():
 def test_gcd_is_nan_where_absorbance_undefined():
     proc = get_processor("Circular Dichroism (CD)", PARENT)
     wl = np.array([400.0, 410.0])
-    g = proc._calculate_gcd(wl, np.array([329.8, 329.8]), wl, np.array([0.1, 0.0]), wl, np.array([1.0, 1.0]))
-    # theta = 329.8 mdeg, A = 1 OD -> g = 329.8 / (32980 * 1) = 0.01
-    assert g[0] == pytest.approx(0.01)
+    g = proc._calculate_gcd(wl, np.array([329.821, 329.821]), wl, np.array([0.1, 0.0]), wl, np.array([1.0, 1.0]))
+    # theta = 329.821 mdeg (ΔA = 0.01 OD), A = 1 OD -> g = 329.821 / (32982.1 * 1) = 0.01
+    assert g[0] == pytest.approx(0.01, rel=1e-6)
     assert np.isnan(g[1])
 
 

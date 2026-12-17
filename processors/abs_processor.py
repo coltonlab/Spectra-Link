@@ -61,21 +61,23 @@ class ABSProcessor(BaseProcessor):
         return traces
 
     def _calculate_absorbance(self, wl_s, int_s, wl_b, int_b):
-        """
-        Calculates Absorbance = -log10(I_sample / I_blank).
-        Interpolates blank data to match sample wavelengths if needed.
+        """Absorbance A = -log10(V_sample / V_blank) in OD (cmf.absorbance_from_ratio).
+
+        The blank is interpolated onto the sample wavelengths. A blank is
+        required: without one, -log10(V_sample) depends on the detector gain
+        and is not an absorbance. Signals are used as measured (no absolute
+        value), so a negative point becomes a gap.
         """
         if wl_s is None or int_s is None:
             return None
-        
-        # If no blank, assume baseline is 1.0 (no correction)
-        i0 = np.interp(wl_s, wl_b, int_b) if (wl_b is not None) else np.ones_like(int_s)
-        
-        # Ensure intensities are positive for the log calculation (handles negative Phased X)
-        int_s, i0 = np.abs(int_s), np.abs(i0)
+        if wl_b is None or int_b is None:
+            raise ValueError(
+                "Absorption needs a blank (I0) scan: the experiment has no blank file, or it could not be read."
+            )
 
+        i0 = np.interp(wl_s, wl_b, int_b)
         with np.errstate(divide='ignore', invalid='ignore'):
-            ratio = int_s / i0
+            ratio = np.asarray(int_s, dtype=float) / i0
         return self.absorbance_from_ratio(ratio, "(Absorption)")
 
     def _process_trace(
@@ -217,6 +219,7 @@ class ABSProcessor(BaseProcessor):
 
         except Exception as e:
             logger.exception(f"ABSProcessor.generate_plot error for path: {path}")
+            self.last_error = str(e)  # shown by the Analysis tab
             return False
 
     def export_data(self, save_path: str, path=None) -> bool:

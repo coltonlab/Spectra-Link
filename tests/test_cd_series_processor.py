@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 from matplotlib.figure import Figure
 
 from config.techniques import TECHNIQUE_CONFIG
@@ -10,13 +9,11 @@ from processors.factory import get_processor
 import processors.public.colton_math_functions as cmf
 
 
+def expected_gcd(x_ac, v_dc, v_trans, v_blank):
+    """g = ΔA / A by hand for the default setup; same as in test_cd_processor.py."""
+    delta_a = (2 / np.pi) * x_ac / (2.302585093 * 0.5187942106 * v_dc)
+    return delta_a / -np.log10(v_trans / v_blank)
 
-PENDING_CD_DECISION = pytest.mark.xfail(
-    reason="Pending the CD/gCD calibration decision (Phase 1): this test and circular_dichrosim "
-    "differ by a factor of -1.72, and the gCD tests omit the 32980 mdeg/OD factor. "
-    "Strict: remove this marker once the agreed formula is in place.",
-    strict=True,
-)
 
 def test_cd_series_config_and_factory():
     config = TECHNIQUE_CONFIG["CD Series"]
@@ -65,7 +62,6 @@ def test_cd_series_pairs_trans_dc_and_cd_ac_by_temperature():
         np.testing.assert_allclose(trace["cd"], expected)
 
 
-@PENDING_CD_DECISION
 def test_cd_series_calculates_gcd_using_shared_blank():
     processor = CDSeriesProcessor.__new__(CDSeriesProcessor)
     trans_wavelengths = np.array([400.0, 600.0])
@@ -92,10 +88,9 @@ def test_cd_series_calculates_gcd_using_shared_blank():
         settings={"show_gcd": True},
     )
 
-    cd = cmf.circular_dichrosim(np.array([0.2, 0.4]), np.array([2.0, 4.0]))
-    absorbance = -np.log10(np.array([2.0 / 4.0, 4.0 / 6.0]))
+    expected = expected_gcd(np.array([0.2, 0.4]), np.array([2.0, 4.0]), np.array([2.0, 4.0]), np.array([4.0, 6.0]))
     assert len(traces) == 1
-    np.testing.assert_allclose(traces[0]["cd"], cd / absorbance)
+    np.testing.assert_allclose(traces[0]["cd"], expected, rtol=1e-9)
 
 
 def test_cd_series_draws_each_temperature_trace():

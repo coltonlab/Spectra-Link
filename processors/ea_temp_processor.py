@@ -70,7 +70,7 @@ class EATempProcessor(BaseProcessor):
                 continue
 
             wl_ac, int_ac = self.load_raw_data(ac_path)
-            wl_dc, int_dc = self.load_raw_data(dc_path)
+            wl_dc, int_dc = self.load_raw_data(dc_path, priority=self.DC_COLUMN_PRIORITY)   # T = lock-in R
 
             logger.debug(f"EATempProcessor: Loaded AC for {temp}K (wl_ac is None: {wl_ac is None}), DC (wl_dc is None: {wl_dc is None})")
 
@@ -102,14 +102,14 @@ class EATempProcessor(BaseProcessor):
         if json_data.get("analysis_settings", {}).get("overlay_absorption"):
             logger.debug("EATempProcessor: Attempting to overlay absorption.")
             blank_path = data_files.get("blank_file")
-            wl_b, int_b = self.load_raw_data(blank_path)
+            wl_b, int_b = self.load_raw_data(blank_path, priority=self.DC_COLUMN_PRIORITY)
             if wl_b is not None:
                 for trace in traces:
                     # Find the Transmission file used for this temperature
                     temp = trace["value"]
                     dc_path = groups[temp].get("Transmission")
                     if dc_path:
-                        wl_s, int_s = self.load_raw_data(dc_path)
+                        wl_s, int_s = self.load_raw_data(dc_path, priority=self.DC_COLUMN_PRIORITY)
                         if wl_s is not None:
                             i0 = np.interp(wl_s, wl_b, int_b)
                             with np.errstate(divide="ignore", invalid="ignore"):

@@ -13,6 +13,11 @@ import numpy as np
 #: monochromator calibration error.
 HC_EV_NM: float = 1239.84193
 
+#: Ellipticity in millidegrees per unit of circular-dichroism absorbance ΔA (OD):
+#: θ [rad] = (ln 10 / 4)·ΔA for small ΔA, so θ [mdeg] = 1000·(180/π)·(ln 10 / 4)·ΔA
+#: = 32982.1·ΔA. Used by CD and gCD (docs/PHYSICS_CONVENTIONS_DRAFT.md, section 3).
+ELLIPTICITY_MDEG_PER_OD: float = float(1000.0 * (180.0 / np.pi) * (np.log(10.0) / 4.0))
+
 
 def nm_to_ev(wavelength_nm):
     """Photon energy in eV for a wavelength in nm: E = hc / λ.

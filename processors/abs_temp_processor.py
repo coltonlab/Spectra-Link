@@ -26,8 +26,9 @@ class ABSTempProcessor(BaseProcessor):
         # 1. Load Blank
         wl_b, int_b = self.load_raw_data(data_files.get("blank_file"), priority=abs_priority)
         if wl_b is None:
-            logger.warning(f"ABSTempProcessor: Blank file not loaded or found for {json_data.get('core',{}).get('experiment_name')}. Cannot calculate absorbance.")
-            return []
+            raise ValueError(
+                "ABS Temp Series needs a blank (I0) scan: the experiment has no blank file, or it could not be read."
+            )
 
 
         # 2. Get Series
@@ -52,10 +53,9 @@ class ABSTempProcessor(BaseProcessor):
             if wl_s is not None:
                 # Interpolate blank onto sample wavelengths
                 int_b_interp = np.interp(wl_s, wl_b, int_b)
-                # Ensure intensities are positive for log calculation
-                int_s_pos, int_b_pos = np.abs(int_s), np.abs(int_b_interp)
+                # Signals as measured (no absolute value): a negative point becomes a gap
                 with np.errstate(divide="ignore", invalid="ignore"):
-                    ratio = int_s_pos / int_b_pos
+                    ratio = np.asarray(int_s, dtype=float) / int_b_interp
                 abs_vals = self.absorbance_from_ratio(ratio, f"(ABS Temp Series, {temp} K)")
                 
                 traces.append({
@@ -178,4 +178,5 @@ class ABSTempProcessor(BaseProcessor):
             return True
         except Exception as e:
             logger.exception(f"ABSTempProcessor error for path: {path}")
+            self.last_error = str(e)  # shown by the Analysis tab
             return False

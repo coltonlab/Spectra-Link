@@ -3,13 +3,18 @@ import matplotlib.pyplot as plt
 from pathlib import Path
 import json
 from utils.project_manager import ProjectManager
+import processors.public.colton_math_functions as cmf
 from processors.public.read_colton_files import read_data_simple
 from utils.multi_scan_import import raw_file_exists
 from utils.app_logger import logger # Import the global logger
 
 class BaseProcessor:
     """Base class for all spectroscopic data processors to eliminate code duplication."""
-    
+
+    #: Columns for a DC (transmission or blank) level, best first. The lock-in
+    #: magnitude R is always positive; a phased X can come out negative.
+    DC_COLUMN_PRIORITY = ["R (V)", "X (V) Phased", "X (V) Phased Average", "Phased (V)", "X (V)"]
+
     def __init__(self, parent_window, data_path=None):
         self.parent_window = parent_window
         self.data_path = Path(data_path) if data_path else None
@@ -74,23 +79,16 @@ class BaseProcessor:
 
     @staticmethod
     def absorbance_from_ratio(ratio, context: str = "") -> np.ndarray:
-        """Absorbance in OD from the transmitted-intensity ratio I / I0.
+        """Absorbance in OD from I / I0: ``cmf.absorbance_from_ratio``, plus a log entry.
 
-        Beer–Lambert: I = I0 · 10^(-A), so A = -log10(I / I0) (base-10 OD).
-        With the same detector and gain for sample and reference scans, the
-        voltage ratio equals the intensity ratio.
-
-        A is only defined for 0 < I/I0 < inf. Points outside that (zero or
-        negative sample signal, zero reference, NaN) become NaN, i.e. a gap in
-        the plot, and are counted in the log. Previously they were replaced by
-        I/I0 = 1e-9, which plotted as a fake A = 9 OD.
-
-        Hand check: I/I0 = 0.1 -> A = 1 OD; I/I0 = 0.5 -> A = 0.30103 OD.
+        The formula lives with the other physics equations in
+        processors/public/colton_math_functions.py. Points where A is
+        undefined (I/I0 <= 0 or not finite) are NaN, i.e. a gap in the plot,
+        and are counted in the log.
         """
         ratio = np.asarray(ratio, dtype=float)
+        absorbance = cmf.absorbance_from_ratio(ratio)
         valid = np.isfinite(ratio) & (ratio > 0)
-        with np.errstate(divide="ignore", invalid="ignore"):
-            absorbance = np.where(valid, -np.log10(np.where(valid, ratio, 1.0)), np.nan)
         n_bad = int(np.count_nonzero(~valid))
         if n_bad:
             logger.warning(

@@ -85,18 +85,17 @@ class CDProcessor(BaseProcessor):
         return cmf.circular_dichrosim(cd_ac, trans_dc_interp)
 
     def _calculate_gcd(self, wl_cd, cd_values, wl_trans, trans_dc, wl_blank, blank_dc):
-        """Normalize the calculated CD trace by sample absorbance."""
+        """Dissymmetry factor g = ΔA / A (cmf.dissymmetry_factor) from CD in mdeg.
+
+        A = -log10(V_trans / V_blank) from the Trans and Blank scans,
+        interpolated onto the CD wavelengths, signals used as measured.
+        """
         trans_interp = np.interp(wl_cd, wl_trans, trans_dc)
         blank_interp = np.interp(wl_cd, wl_blank, blank_dc)
         with np.errstate(divide="ignore", invalid="ignore"):
-            ratio = np.abs(trans_interp) / np.abs(blank_interp)
-            absorbance = self.absorbance_from_ratio(ratio, "(gCD)")
-            return np.divide(
-                cd_values,
-                32980 * absorbance,
-                out=np.full_like(cd_values, np.nan, dtype=float),
-                where=np.isfinite(absorbance) & (absorbance != 0),
-            )
+            ratio = trans_interp / blank_interp
+        absorbance = self.absorbance_from_ratio(ratio, "(gCD)")
+        return cmf.dissymmetry_factor(cd_values, absorbance)
 
     def _process_trace(
         self,

@@ -7,6 +7,27 @@ Every user-visible change, and every change to a physics result, is listed here
 
 ### Changes to physics results
 
+All four equations below, and the setup values they use, are now at the top of
+`processors/public/colton_math_functions.py` (`MeasurementSetup`). The setup
+values are interim (2026-12-17) until the experiment table records each
+setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
+
+- **EA is ΔA in mOD: −1000·s·log10(1 + c_ac·X / (c_dc·T)).** Before:
+  +1000·ln(1 + X/T). Interim values: c_ac = √2 (lock-in RMS), c_dc = π/√2 (T
+  is the lock-in R of chopped light), s = −1 (the sign plots already had). EA
+  values are 3.62 times smaller with the same sign (350 V at 435 nm, 16 K:
+  −7.285 → −2.012 mOD), and T is now read from the lock-in R column. Peak
+  positions and K-analysis exponents do not change; saved EA fit amplitudes
+  were fitted to the old scale and need refitting.
+- **CD is θ = s·32982.1·c_ac·X / (ln10·J1(δ0)·c_dc·V) mdeg.** The PEM argument
+  is 2π·0.383 rad (0.383 waves; was 0.383π), the √2 now multiplies the RMS
+  reading, and the chopped-DC factor π/√2 is included. CD values are 0.866
+  times the old ones, same sign.
+- **gCD is ΔA/A with one constant, 32982.1 mdeg/OD** (was 32980): 0.866 times
+  the old values, following CD. Points with A ≤ 0 are gaps.
+- **Absorbance needs a blank.** Without one, Absorption and ABS Temp Series
+  show an error instead of −log10(volts). Signals are used as measured: a
+  negative point is a gap instead of being made positive with |V|.
 - **hc for nm ↔ eV is now 1239.84193 eV nm everywhere** (`utils/constants.py`).
   Before, 1240 and 1239.84 were mixed: energies computed with 1240 drop by
   about 0.013 % (≈ 0.3 meV at 2.5 eV).

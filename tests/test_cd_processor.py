@@ -1,7 +1,6 @@
 from types import SimpleNamespace
 
 import numpy as np
-import pytest
 from matplotlib.figure import Figure
 
 from config.techniques import TECHNIQUE_CONFIG
@@ -11,13 +10,15 @@ from processors.factory import get_processor
 import processors.public.colton_math_functions as cmf
 
 
+def expected_gcd(x_ac, v_dc, v_trans, v_blank):
+    """g = ΔA / A by hand, for the default setup (√2 RMS, π/√2 chopped DC, PEM 0.383 waves).
 
-PENDING_CD_DECISION = pytest.mark.xfail(
-    reason="Pending the CD/gCD calibration decision (Phase 1): this test and circular_dichrosim "
-    "differ by a factor of -1.72, and the gCD tests omit the 32980 mdeg/OD factor. "
-    "Strict: remove this marker once the agreed formula is in place.",
-    strict=True,
-)
+    ΔA = c_ac·X / (ln10·J1(2π·0.383)·c_dc·V) = (2/π)·X / (2.302585·0.5187942·V); the
+    32982.1 mdeg/OD constant cancels. A = -log10(V_trans / V_blank).
+    """
+    delta_a = (2 / np.pi) * x_ac / (2.302585093 * 0.5187942106 * v_dc)
+    return delta_a / -np.log10(v_trans / v_blank)
+
 
 def test_cd_scan_types_and_factory_use_cd_processor():
     config = TECHNIQUE_CONFIG["Circular Dichroism (CD)"]
@@ -60,7 +61,6 @@ def test_cd_processor_uses_transmittance_and_phased_cd_with_wavelength_alignment
     np.testing.assert_allclose(traces[0]["cd"], expected)
 
 
-@PENDING_CD_DECISION
 def test_cd_processor_calculates_gcd_from_blank_absorbance():
     processor = CDProcessor.__new__(CDProcessor)
     processor.data_path = None
@@ -86,9 +86,11 @@ def test_cd_processor_calculates_gcd_from_blank_absorbance():
         settings={"show_gcd": True},
     )
 
-    cd = cmf.circular_dichrosim(np.array([0.2, 0.4]), np.array([2.0, 4.0]))
-    absorbance = -np.log10(np.array([2.0 / 4.0, 4.0 / 6.0]))
-    np.testing.assert_allclose(traces[0]["cd"], cd / absorbance)
+    # 400 nm: X = 0.2, V = 2, A = -log10(2/4); 500 nm: X = 0.4, V = 4 (interpolated),
+    # A = -log10(4/6). g = 0.177035 and 0.302644.
+    expected = expected_gcd(np.array([0.2, 0.4]), np.array([2.0, 4.0]), np.array([2.0, 4.0]), np.array([4.0, 6.0]))
+    np.testing.assert_allclose(expected, [0.177035, 0.302644], rtol=2e-6)
+    np.testing.assert_allclose(traces[0]["cd"], expected, rtol=1e-9)
 
 
 def test_cd_processor_requires_blank_when_gcd_is_enabled():
@@ -110,15 +112,16 @@ def test_cd_processor_requires_blank_when_gcd_is_enabled():
     ) == []
 
 
-@PENDING_CD_DECISION
-def test_cd_formula_matches_existing_calibration():
+def test_cd_formula_hand_value():
+    # θ = K·√2·X / (ln10·J1(2π·0.383)·(π/√2)·V) with X/V = ±0.05:
+    # 32982.10195·1.414214·0.05 / (2.302585·0.5187942·2.221441) = 878.8558 mdeg
     ac = np.array([0.1, -0.2])
     dc = np.array([2.0, 4.0])
 
     np.testing.assert_allclose(
         cmf.circular_dichrosim(ac, dc),
-        np.array([-1740.70514922, 1740.70514922]),
-        rtol=1e-10,
+        np.array([878.855849, -878.855849]),
+        rtol=1e-9,
     )
 
 
