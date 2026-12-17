@@ -18,12 +18,9 @@ try:
 except (ImportError, ModuleNotFoundError):
     from base_modeling_dashboard import BaseModelingDashboard
 
-try:
-    from processors.factory import get_processor
-    from utils.app_logger import logger
-except (ImportError, ModuleNotFoundError):
-    from processors.factory import get_processor
-    from utils.app_logger import logger
+from processors.factory import get_processor
+from processors.fit_input import fit_input
+from utils.app_logger import logger
 
 try:
     from modeling_engines.k_analysis.k_analysis_ui import build_k_analysis_ui
@@ -124,7 +121,6 @@ class KAnalysisAppController:
             if not isinstance(item, pg.LinearRegionItem):
                 self.dashboard.plot.removeItem(item)
 
-        processor = get_processor(self.dashboard.metadata.get("core", {}).get("technique"), self.dashboard.parent_window)
         settings = self.dashboard.metadata.get("analysis_settings", {})
 
         fg_color = '#ffffff' if getattr(self.dashboard, '_is_dark', True) else '#333333'
@@ -146,7 +142,8 @@ class KAnalysisAppController:
             self._connect_plot_mouse_events(True)
 
             for i, raw_trace in enumerate(self.dashboard.traces):
-                x, y = processor._process_trace(raw_trace['wavelengths'], raw_trace['ea'], settings, i)
+                # Plot exactly the data the K-analysis fits (see processors/fit_input.py).
+                x, y = fit_input(raw_trace['wavelengths'], raw_trace['ea'], settings)
                 color = pg.intColor(i, len(self.dashboard.traces))
                 self.dashboard.plot.plot(x, y, pen=pg.mkPen(color, width=2), name=raw_trace['label'])
 
@@ -387,12 +384,11 @@ class KAnalysisAppController:
         self.dashboard.curve_list_widget.blockSignals(False)
 
     def _get_trace_indices_for_region(self, region) -> list[int]:
-        processor = get_processor(self.dashboard.metadata.get("core", {}).get("technique"), self.dashboard.parent_window)
         settings = self.dashboard.metadata.get("analysis_settings", {})
         min_x, max_x = region.getRegion()
         indices = []
         for i, raw_trace in enumerate(self.dashboard.traces):
-            x, y = processor._process_trace(raw_trace["wavelengths"], raw_trace["ea"], settings, i)
+            x, y = fit_input(raw_trace["wavelengths"], raw_trace["ea"], settings)
             mask = (x >= min_x) & (x <= max_x)
             if np.any(mask):
                 indices.append(i)

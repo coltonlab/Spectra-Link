@@ -7,6 +7,7 @@ from modeling_engines.base_modeling_dashboard import BaseModelingDashboard
 from modeling_engines.registry import MODELING_REGISTRY
 from utils.app_logger import logger
 from processors.factory import get_processor
+from processors.fit_input import fit_input
 from ui.theme import get_theme # Import get_theme for placeholder styling
 from utils.project_manager import ProjectManager
 
@@ -187,12 +188,10 @@ class ModelingTab(QWidget):
                         raise KeyError(
                             f"Processor trace has no supported signal field: {list(raw_traces[0])}"
                         )
-                    x, y = processor._process_trace(
-                        raw_traces[0]["wavelengths"],
-                        raw_traces[0][d_key],
-                        settings,
-                        0,
-                    )
+                    # Dashboards fit what they receive: give them the physics
+                    # quantity in the wavelength window, x in eV, without the
+                    # plot's smoothing, normalising, scaling, offset or sign flip.
+                    x, y = fit_input(raw_traces[0]["wavelengths"], raw_traces[0][d_key], settings)
                     self._active_data_context = {"x": x, "y": y, "meta": data}
                 else:
                     self._active_data_context = {"x": None, "y": None, "meta": data}

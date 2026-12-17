@@ -37,6 +37,16 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
   substitute. Valid points are unchanged; normalisation ignores the gaps.
 - **No silent fallbacks.** An unknown technique, or Photoluminescence, raises
   a clear error instead of being processed as absorbance.
+- **Fits use the measured data, not the plotted trace.** The modeling tab,
+  K-analysis, the absorption, ABS-temperature and EA-absorption fitters now
+  fit the physics quantity with only the wavelength window applied
+  (`processors/fit_input.py`). Before, the plot's smoothing, normalise-to-peak,
+  scaling factor, trace offset and sign flip reached the fit, so amplitudes
+  and their uncertainties described the smoothed, rescaled curve. The fit
+  x-axis is now always eV, which every fit dashboard assumes (before, it was
+  nm when "convert to eV" was off). Points that are not finite are left out of
+  the fit. Fits made with display options on will give different results;
+  K-analysis ranges saved in nm need redrawing.
 - **Fits keep their uncertainties.** The absorption, ABS-temperature and EA
   absorption fitters store exact fitted values (no longer rounded to the slider
   grid or clipped to the slider range) and report value ± 1σ from the fit

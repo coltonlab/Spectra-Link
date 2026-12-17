@@ -960,9 +960,9 @@ class EAAbsorptionFitterDashboard(BaseModelingDashboard):
 
             traces = processor._load_traces(temp_metadata, settings=settings)
             if traces:
-                abs_x = traces[0]["wavelengths"]
-                abs_y = traces[0]["absorbance"]
-                abs_x, abs_y = processor._process_trace(abs_x, abs_y, settings, 0)
+                from processors.fit_input import fit_input
+                # Absorbance (OD) in the wavelength window, x in eV; no display options.
+                abs_x, abs_y = fit_input(traces[0]["wavelengths"], traces[0]["absorbance"], settings)
                 self.x_data = abs_x
                 self.y_data = abs_y
             else:

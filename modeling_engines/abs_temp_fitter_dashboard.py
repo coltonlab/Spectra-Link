@@ -402,17 +402,17 @@ class AbsorptionTempFitterDashboard(BaseModelingDashboard):
         ]
 
     def _load_all_traces(self, metadata):
-        """Use ABSTempProcessor to load all temperature traces from the metadata."""
+        """Load all temperature traces for fitting: absorbance (OD) in the
+        wavelength window, x in eV, without the plot's display options."""
         try:
             from processors.abs_temp_processor import ABSTempProcessor
+            from processors.fit_input import fit_input
             processor = ABSTempProcessor(self.parent_window)
             settings = metadata.get("analysis_settings", {}).copy()
             traces = processor._load_traces(metadata, settings=settings)
             processed = []
             for i, trace in enumerate(traces):
-                x, y = processor._process_trace(
-                    trace["wavelengths"], trace["absorbance"], settings, i
-                )
+                x, y = fit_input(trace["wavelengths"], trace["absorbance"], settings)
                 processed.append({
                     "x": x,
                     "y": y,

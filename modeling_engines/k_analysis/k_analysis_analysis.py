@@ -40,12 +40,8 @@ def perform_k_analysis(traces, metadata, parent_window, regions, range_list_widg
     if not traces:
         return k_results
 
-    try:
-        from processors.factory import get_processor
-    except (ImportError, ModuleNotFoundError):
-        from processors.factory import get_processor
+    from processors.fit_input import fit_input
 
-    processor = get_processor(metadata.get("core", {}).get("technique"), parent_window)
     settings = metadata.get("analysis_settings", {})
     baseline_voltage = float(V_off if V_off is not None else v_off)
     if not np.isfinite(baseline_voltage):
@@ -68,7 +64,8 @@ def perform_k_analysis(traces, metadata, parent_window, regions, range_list_widg
         for i, raw_trace in enumerate(traces):
             if allowed_indices is not None and i not in allowed_indices:
                 continue
-            x, y = processor._process_trace(raw_trace["wavelengths"], raw_trace["ea"], settings, i)
+            # Fit the measured EA (mOD): window only, no smoothing/scaling/offset.
+            x, y = fit_input(raw_trace["wavelengths"], raw_trace["ea"], settings)
             mask = (x >= min_x) & (x <= max_x)
             if np.any(mask):
                 delta_v = float(delta_V if delta_V is not None else raw_trace.get("value", 0))
