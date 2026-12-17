@@ -123,6 +123,7 @@ TECHNIQUE_CONFIG = {
             "smooth_window",
             "smooth_poly",
             "flip_sign",
+            "phase_mode",
             "convert_to_ev",
             "min_wavelength",
             "max_wavelength",
@@ -456,6 +457,18 @@ ANALYSIS_OPTION_META: dict[str, dict] = {
     "flip_sign": {
         "label":   "Flip Sign",
         "tooltip": "Flip the sign of the differential signal",
+        "category": "Preprocessing",
+    },
+    "phase_mode": {
+        "label":   "Phase Mode",
+        "tooltip": (
+            "Lock-in phase: 'Per file' finds an angle for each scan on its own (as before); "
+            "'Per series' uses one angle for all voltage scans, set mostly by the strongest. "
+            "Each trace records the angle used."
+        ),
+        "type":    "combo",
+        "options": ["Per file", "Per series"],
+        "default": "Per file",
         "category": "Preprocessing",
     },
     "smooth_window": {

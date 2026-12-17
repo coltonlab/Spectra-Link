@@ -80,6 +80,12 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
   experiment is not read (every experiment runs as Parallel). Waiting for the
   lab's answer: `docs/PHYSICS_DECISIONS_2026-12-15.md`, section 4. A file
   with neither G/B nor R/X columns raises an error.
+- **Per-file phasing can flip a scan's sign near ±90°.** `phase_data`
+  searches for the angle on a grid that ends at ±90.2°, and its refinement
+  can step past the edge: a scan whose angle is +88° comes out at −92°, the
+  equivalent angle with the opposite sign. EA Voltage and EA Temp series now
+  warn when a scan's angle is within 10° of ±90°; Phase Mode "Per series"
+  avoids it for voltage series. The lab's 2026 scans sit at 1–11°.
 
 ### Fixed
 
@@ -109,6 +115,16 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
   retired (they called functions that no longer exist) and raise on import.
 
 ### Added
+
+- **Phase Mode (EA Voltage Series).** "Per file" (default, as before) phases
+  each lock-in scan on its own; "Per series" uses one angle for all voltage
+  scans, from all of them together with each scan's mean removed, so the
+  strong scans set it and weak scans no longer pick a noise-driven angle
+  (`cmf.series_phase_angle`, closed form, derivation in the docstring).
+  Every EA trace now records the angle used (`phase_angle_deg`). On the lab's
+  2026 series the per-file angles spread over 1–5° (16 K) and 5–11° (300 K);
+  "Per series" changes peak EA by up to 2 % on the noisiest low-voltage scans
+  and by under 0.03 % on strong ones.
 
 - `processors/public/acquisition_settings.py` reads what the scan program
   recorded about each scan: the file header (slits, lock-in model, serial,

@@ -179,8 +179,63 @@ def dissymmetry_factor(cd_mdeg, absorbance_od, setup: MeasurementSetup = DEFAULT
 
 
 
+def series_phase_angle(xs, ys) -> float:
+    """One lock-in phase angle (rad) for several scans of the same setup.
+
+    Rotating (X, Y) by a gives, as in phase_data,
+        X' = X cos a - Y sin a,    Y' = X sin a + Y cos a.
+    The angle minimises the summed variance of Y' over all scans, with each
+    scan's own mean removed (offsets can differ from file to file):
+        F(a) = Sxx sin^2 a + Syy cos^2 a + 2 Sxy sin a cos a
+             = (Sxx + Syy)/2 + (Syy - Sxx)/2 cos 2a + Sxy sin 2a,
+    where Sxx = sum (X - <X>)^2, Syy = sum (Y - <Y>)^2, Sxy = sum (X - <X>)(Y - <Y>),
+    summed over every point of every scan. F is smallest where the vector
+    (cos 2a, sin 2a) points opposite to ((Syy - Sxx)/2, Sxy):
+        a = 1/2 atan2(-2 Sxy, Sxx - Syy),   a in (-90 deg, 90 deg].
+    For one scan this is the angle phase_data finds (its grid search is good
+    to about 0.02 deg), except near +-90 deg: phase_data's refinement can step
+    past the edge of its grid and return the equivalent angle 180 deg away
+    (e.g. -92 instead of +88 deg), which flips the sign of X'. Scans with
+    large signals dominate the sums, so they set the angle; low-signal scans
+    no longer pick their own noise-driven angle.
+
+    xs, ys: sequences of 1-D arrays (V), one pair per scan; non-finite points
+    are ignored. Raises ValueError if there is no signal to phase (Sxx = Syy
+    and Sxy = 0).
+    """
+    sxx = syy = sxy = 0.0
+    for x, y in zip(xs, ys, strict=True):
+        x = np.asarray(x, dtype=float)
+        y = np.asarray(y, dtype=float)
+        good = np.isfinite(x) & np.isfinite(y)
+        if np.count_nonzero(good) < 2:
+            continue
+        dx = x[good] - x[good].mean()
+        dy = y[good] - y[good].mean()
+        sxx += float(dx @ dx)
+        syy += float(dy @ dy)
+        sxy += float(dx @ dy)
+    if np.hypot(sxx - syy, 2.0 * sxy) == 0.0:
+        raise ValueError("series_phase_angle: the scans have no signal to set a phase from.")
+    angle = 0.5 * float(np.arctan2(-2.0 * sxy, sxx - syy))
+    return angle + np.pi if angle <= -np.pi / 2 else angle  # (-90, 90] deg
+
+
+def rotate_lock_in(x, y, angle_rad: float):
+    """(X', Y') = (X cos a - Y sin a, X sin a + Y cos a), the rotation phase_data applies."""
+    x = np.asarray(x, dtype=float)
+    y = np.asarray(y, dtype=float)
+    c, s = np.cos(angle_rad), np.sin(angle_rad)
+    return x * c - y * s, x * s + y * c
+
+
 ''' This program uses a for loop and finds the min value for Y in 10 iterations, it then does another 10 at a smaller step size '''
 def phase_data(dataAll, x_name='X (V)', y_name='Y (V)'):
+    """Phase one scan: the angle in (-90, 90] deg that minimises std(Y').
+
+    Adds the columns 'X (V) Phased' and 'Y (V) Phased' and records the angle
+    used, in radians, in data.attrs['phase_angle_rad'].
+    """
     data = dataAll.copy()
 
     X = data[x_name]
@@ -212,6 +267,7 @@ def phase_data(dataAll, x_name='X (V)', y_name='Y (V)'):
 
     data['X (V) Phased'] = X * np.cos(min_angle) - Y * np.sin(min_angle)
     data['Y (V) Phased'] = X * np.sin(min_angle) + Y * np.cos(min_angle)
+    data.attrs['phase_angle_rad'] = float(min_angle)
 
     # import matplotlib.pyplot as plt
     # plt.plot(data['X (V) Phased'])

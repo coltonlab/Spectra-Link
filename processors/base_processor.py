@@ -8,6 +8,7 @@ from processors.public.read_colton_files import (
     DEFAULT_DUAL_LOCK_IN,
     check_dual_lock_in,
     read_data_simple,
+    recorded_phase_angle_deg,
 )
 from utils.multi_scan_import import raw_file_exists
 from utils.app_logger import logger # Import the global logger
@@ -28,6 +29,14 @@ class BaseProcessor:
     #: from and still take that scan's end value: half the 0.001 nm step to
     #: which the scan files record wavelengths. Anything further is a gap.
     INTERP_EDGE_TOLERANCE_NM = 5e-4
+
+    #: Choices for analysis_settings["phase_mode"]: phase each lock-in scan on
+    #: its own (as before), or all AC scans of a series with one angle.
+    PHASE_MODES = ("Per file", "Per series")
+
+    #: A per-file phase angle this close to ±90 deg (in deg) can land on either
+    #: side of the search range, which flips that scan's sign.
+    PHASE_EDGE_WARNING_DEG = 80.0
 
     def __init__(self, parent_window, data_path=None):
         self.parent_window = parent_window
@@ -193,18 +202,84 @@ class BaseProcessor:
             )
         return out
 
+    @classmethod
+    def phase_mode(cls, settings) -> str:
+        """analysis_settings["phase_mode"], checked; "Per file" when not set."""
+        mode = (settings or {}).get("phase_mode", cls.PHASE_MODES[0])
+        if mode not in cls.PHASE_MODES:
+            raise ValueError(f"Unknown phase mode {mode!r}; choose one of {cls.PHASE_MODES}.")
+        return mode
+
+    @staticmethod
+    def rel_path_str(rel_path) -> str | None:
+        """A data-file reference from the experiment JSON as a string (dict, Path or str)."""
+        if isinstance(rel_path, dict):
+            rel_path = rel_path.get("path") or rel_path.get("file")
+        if isinstance(rel_path, Path):
+            rel_path = str(rel_path)
+        return rel_path or None
+
+    def load_lock_in_xy(self, rel_path) -> dict:
+        """Raw lock-in columns of a scan: wavelengths (nm), X and Y (V), angle (deg).
+
+        ``angle_deg`` is the angle phase_data found for this file alone.
+        Raises FileNotFoundError if the file is missing and ValueError if it
+        cannot be read or has no X and Y columns.
+        """
+        rel = self.rel_path_str(rel_path)
+        if rel is None:
+            raise ValueError("A lock-in scan entry has no file path.")
+        full_path = Path(self.parent_window.base_dir) / Path(rel)
+        if not raw_file_exists(full_path):
+            raise FileNotFoundError(f"Data file not found: {full_path}")
+        data = read_data_simple(str(full_path), lock_in=self.dual_lock_in)
+        if not data:
+            raise ValueError(f"Could not read {rel}.")
+        wl_key = next((k for k in data if any(x in k for x in ["Spectr", "Wavelength", "Energy", "nm", "eV"])), None)
+        missing = [k for k, v in (("wavelength", wl_key), ("X (V)", "X (V)" in data or None),
+                                  ("Y (V)", "Y (V)" in data or None)) if v is None]
+        if missing:
+            raise ValueError(f"{rel} has no {', '.join(missing)} column; columns: {list(data)}")
+        return {
+            "wavelengths": np.asarray(data[wl_key], dtype=float),
+            "x": np.asarray(data["X (V)"], dtype=float),
+            "y": np.asarray(data["Y (V)"], dtype=float),
+            "angle_deg": recorded_phase_angle_deg(str(full_path), self.dual_lock_in),
+        }
+
+    def phase_angle_deg(self, rel_path) -> float | None:
+        """Phase angle (deg) applied to a file on its own, to record with its trace.
+
+        Only records what load_raw_data used; it never decides whether data
+        load. None when the file has no lock-in X and Y columns (nothing was
+        phased) or when there is no file on disk to look at (data supplied
+        another way, as in tests); a missing file is reported by load_raw_data.
+        """
+        rel = self.rel_path_str(rel_path)
+        parent = getattr(self, "parent_window", None)
+        if rel is None or parent is None:
+            return None
+        try:
+            return recorded_phase_angle_deg(str(Path(parent.base_dir) / Path(rel)), self.dual_lock_in)
+        except FileNotFoundError:
+            return None
+
+    def check_phase_angles(self, angles: dict, context: str = "") -> None:
+        """Warn about per-file phase angles near ±90 deg (label -> angle in deg)."""
+        near = {k: a for k, a in angles.items() if a is not None and abs(a) >= self.PHASE_EDGE_WARNING_DEG}
+        if near:
+            listed = ", ".join(f"{k}: {a:.1f} deg" for k, a in near.items())
+            self.add_warning(
+                f"Phase angle near ±90 deg ({listed}); phasing each file on its own can flip "
+                f"the sign of such a scan. Phase Mode 'Per series' uses one angle. {context}".rstrip()
+            )
+
     def load_raw_data(self, rel_path, priority=None):
         """Standardized data loader for all children.
 
         Files recorded with two lock-ins are read with ``self.dual_lock_in``.
         """
-        # Handle input types (dict from JSON or Path objects)
-        if isinstance(rel_path, dict):
-            rel_path = rel_path.get("path") or rel_path.get("file")
-        
-        if isinstance(rel_path, Path):
-            rel_path = str(rel_path)
-            
+        rel_path = self.rel_path_str(rel_path)
         if not rel_path:
             return None, None
         

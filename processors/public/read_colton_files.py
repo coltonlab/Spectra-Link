@@ -15,6 +15,8 @@ from processors.public.colton_math_functions import phase_data, phase_data_exper
 
 # module-level cache, keyed by (file path, lock-in choice)
 _data_cache = {}
+# phase angle (rad) phase_data used for each file read, same keys as _data_cache
+_phase_angles = {}
 
 #: Lock-in to read from a file recorded with two lock-ins (columns X810/Y810/R810
 #: and X830/Y830/R830). "830" is the SR830 and was the only choice before.
@@ -105,6 +107,7 @@ def read_data_simple(file_path, lock_in=DEFAULT_DUAL_LOCK_IN):
         # Ensure 'X (V)' and 'Y (V)' exist before phasing
         if "X (V)" in df.columns and "Y (V)" in df.columns:
             df = phase_data(df)
+            _phase_angles[cache_key] = df.attrs.get("phase_angle_rad")
         else:
             logger.warning(f"Skipping phasing for {file_path}: 'X (V)' or 'Y (V)' columns not found after initial load. Columns: {df.columns.tolist()}")
 
@@ -149,6 +152,22 @@ def read_data_simple(file_path, lock_in=DEFAULT_DUAL_LOCK_IN):
     
 #     # Returns the data by voltage and a list of voltages to unpack the dictionary
 #     return data_by_voltage
+
+def recorded_phase_angle_deg(file_path, lock_in=DEFAULT_DUAL_LOCK_IN):
+    """Phase angle (deg) phase_data applied to a file; None if it has no X and Y.
+
+    Reads the file if it is not in the cache. Raises FileNotFoundError if the
+    file does not exist.
+    """
+    lock_in = check_dual_lock_in(lock_in)
+    key = (file_path, lock_in)
+    if key not in _phase_angles:
+        if not raw_file_exists(file_path):
+            raise FileNotFoundError(f"Scan file not found: {file_path}")
+        read_data_simple(file_path, lock_in=lock_in)
+    angle = _phase_angles.get(key)
+    return None if angle is None else float(np.degrees(angle))
+
 
 '''
 This function reads in the data by looking at the "Digikrom Spectr.:0 (?)	X810 (V)	Y810 (V)	R810 (V)	X830 (V)	Y830 (V)	R830 (V)" before the data headers
@@ -226,6 +245,8 @@ def read_voltage_series_data(file_path):
         float(voltage): voltage_frame.copy()
         for voltage, voltage_frame in phased_data.groupby(scope_column, sort=True)
     }
+    for frame in voltage_data.values():  # one angle for the whole file
+        frame.attrs["phase_angle_rad"] = phased_data.attrs.get("phase_angle_rad")
     if not voltage_data:
         raise ValueError(f"No numeric Oscope voltages found in {file_path}")
     return voltage_data

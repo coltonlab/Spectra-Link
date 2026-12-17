@@ -47,6 +47,24 @@ class EAProcessor(BaseProcessor):
         if not scan_list and data_files.get("sample_file"):
             scan_list = [{"file": data_files.get("sample_file")}]
 
+        # 2b. Lock-in phase: per file (default) or one angle for the series
+        mode = self.phase_mode(settings)
+        series_phased = {}
+        series_angle_deg = None
+        if mode == "Per series":
+            files = [
+                self.rel_path_str(e.get("file")) for e in scan_list
+                if e.get("scan_type") != "Voltage Series" and self.rel_path_str(e.get("file"))
+            ]
+            if files:
+                scans = [self.load_lock_in_xy(f) for f in files]
+                angle = cmf.series_phase_angle([s["x"] for s in scans], [s["y"] for s in scans])
+                series_angle_deg = float(np.degrees(angle))
+                for f, s in zip(files, scans):
+                    series_phased[f] = (s["wavelengths"], cmf.rotate_lock_in(s["x"], s["y"], angle)[0])
+                logger.info(f"EA Voltage Series: one phase angle {series_angle_deg:.2f} deg for {len(files)} scans")
+        file_angles = {}
+
         # 3. Process each AC trace into EA signal
         for entry in scan_list:
             rel_path = entry.get("file")
@@ -76,11 +94,14 @@ class EAProcessor(BaseProcessor):
                     voltage_label = f"{voltage:g} V"
                     if settings.get("legend_label"):
                         voltage_label = f"{settings['legend_label'].strip()} ({voltage_label})"
+                    angle_rad = voltage_df.attrs.get("phase_angle_rad")
                     traces.append({
                         "wavelengths": wavelengths,
                         "ea": ea_vals,
                         "label": voltage_label,
                         "value": voltage,
+                        # one angle for the whole Oscope file
+                        "phase_angle_deg": None if angle_rad is None else float(np.degrees(angle_rad)),
                     })
                 continue
 
@@ -104,7 +125,13 @@ class EAProcessor(BaseProcessor):
                 else:
                     label = "EA Trace"
 
-            wl_ac, int_ac = self.load_raw_data(rel_path)
+            if mode == "Per series" and self.rel_path_str(rel_path) in series_phased:
+                wl_ac, int_ac = series_phased[self.rel_path_str(rel_path)]
+                angle_deg = series_angle_deg
+            else:
+                wl_ac, int_ac = self.load_raw_data(rel_path)
+                angle_deg = self.phase_angle_deg(rel_path) if wl_ac is not None else None
+                file_angles[label] = angle_deg
             if wl_ac is not None:
                 # Interpolate DC onto AC wavelengths
                 int_dc_interp = self.mask_zero_dc(
@@ -121,9 +148,11 @@ class EAProcessor(BaseProcessor):
                     "wavelengths": wl_ac,
                     "ea": ea_vals,
                     "label": label,
-                    "value": val
+                    "value": val,
+                    "phase_angle_deg": angle_deg,
                 })
 
+        self.check_phase_angles(file_angles, "(EA Voltage Series)")
         return traces
 
     def _process_trace(

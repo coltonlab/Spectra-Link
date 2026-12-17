@@ -97,8 +97,11 @@ class EATempProcessor(BaseProcessor):
                     "wavelengths": wl_ac,
                     "ea": ea_vals,
                     "label": label,
-                    "value": temp
+                    "value": temp,
+                    "phase_angle_deg": self.phase_angle_deg(ac_path),
                 })
+
+        self.check_phase_angles({t["label"]: t["phase_angle_deg"] for t in traces}, "(EA Temp Series)")
 
         # --- Overlay Absorption Logic ---
         # If a Blank is provided and 'overlay_absorption' is enabled, 
