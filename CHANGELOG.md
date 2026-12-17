@@ -116,6 +116,16 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
 
 ### Added
 
+- **Per-point uncertainties (1σ).** Each lock-in scan's noise is estimated
+  from its quadrature channel (σ = std(diff Y′)/√2, `cmf.lock_in_noise`) and
+  propagated to first order through the equations (`absorbance_sigma`,
+  `ea_sigma`, `cd_sigma`, `gcd_sigma`; derivations and hand values in the
+  docstrings, checked against Monte Carlo). Absorption, ABS Temp, EA Voltage,
+  EA Temp and CD/gCD traces carry `absorbance_sigma`, `ea_sigma` or
+  `cd_sigma` (None when a file has no phased Y). Values are unchanged; plots,
+  exports and fits do not use σ yet. On the lab's 2026 EA series σ is
+  0.5–0.9 µOD, a peak signal-to-noise of 30–120 (weak series) and 800–2800.
+
 - **Phase Mode (EA Voltage Series).** "Per file" (default, as before) phases
   each lock-in scan on its own; "Per series" uses one angle for all voltage
   scans, from all of them together with each scan's mean removed, so the

@@ -39,6 +39,13 @@ class EAProcessor(BaseProcessor):
         wl_dc, int_dc = self.load_raw_data(dc_file, priority=self.DC_COLUMN_PRIORITY)   # T = lock-in R
         if wl_dc is None:
             return []
+        sigma_dc = self.noise_of(dc_file)
+
+        def ea_sigma_or_none(x, t, sigma_x):
+            # 1-sigma EA error (mOD) when both scans have a noise estimate
+            if sigma_x is None or sigma_dc is None:
+                return None
+            return cmf.ea_sigma(x, t, sigma_x, sigma_dc)
 
         # 2. Load AC components (Voltage or Temperature series)
         scan_list = data_files.get("voltage_scans", []) or data_files.get("temperature_scans", [])
@@ -61,7 +68,8 @@ class EAProcessor(BaseProcessor):
                 angle = cmf.series_phase_angle([s["x"] for s in scans], [s["y"] for s in scans])
                 series_angle_deg = float(np.degrees(angle))
                 for f, s in zip(files, scans):
-                    series_phased[f] = (s["wavelengths"], cmf.rotate_lock_in(s["x"], s["y"], angle)[0])
+                    x_rot, y_rot = cmf.rotate_lock_in(s["x"], s["y"], angle)
+                    series_phased[f] = (s["wavelengths"], x_rot, cmf.lock_in_noise(y_rot))
                 logger.info(f"EA Voltage Series: one phase angle {series_angle_deg:.2f} deg for {len(files)} scans")
         file_angles = {}
 
@@ -91,6 +99,7 @@ class EAProcessor(BaseProcessor):
                         "(EA Voltage Series)",
                     )
                     ea_vals = cmf.EA(intensity, dc_interp)
+                    sigma_x = cmf.lock_in_noise(voltage_df["Y (V) Phased"].to_numpy())
                     voltage_label = f"{voltage:g} V"
                     if settings.get("legend_label"):
                         voltage_label = f"{settings['legend_label'].strip()} ({voltage_label})"
@@ -102,6 +111,7 @@ class EAProcessor(BaseProcessor):
                         "value": voltage,
                         # one angle for the whole Oscope file
                         "phase_angle_deg": None if angle_rad is None else float(np.degrees(angle_rad)),
+                        "ea_sigma": ea_sigma_or_none(intensity, dc_interp, sigma_x),
                     })
                 continue
 
@@ -126,11 +136,12 @@ class EAProcessor(BaseProcessor):
                     label = "EA Trace"
 
             if mode == "Per series" and self.rel_path_str(rel_path) in series_phased:
-                wl_ac, int_ac = series_phased[self.rel_path_str(rel_path)]
+                wl_ac, int_ac, sigma_x = series_phased[self.rel_path_str(rel_path)]
                 angle_deg = series_angle_deg
             else:
                 wl_ac, int_ac = self.load_raw_data(rel_path)
                 angle_deg = self.phase_angle_deg(rel_path) if wl_ac is not None else None
+                sigma_x = self.noise_of(rel_path) if wl_ac is not None else None
                 file_angles[label] = angle_deg
             if wl_ac is not None:
                 # Interpolate DC onto AC wavelengths
@@ -150,6 +161,7 @@ class EAProcessor(BaseProcessor):
                     "label": label,
                     "value": val,
                     "phase_angle_deg": angle_deg,
+                    "ea_sigma": ea_sigma_or_none(int_ac, int_dc_interp, sigma_x),
                 })
 
         self.check_phase_angles(file_angles, "(EA Voltage Series)")

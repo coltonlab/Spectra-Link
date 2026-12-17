@@ -165,14 +165,14 @@ def test_angle_near_90_degrees_is_warned_about(tmp_path):
     rcf._data_cache.clear()
 
 
-def test_missing_xy_columns_in_series_mode_is_an_error(tmp_path):
-    rcf._data_cache.clear()
-    (tmp_path / "r_only.xls").write_text(
-        "Comments:\t\nDigikrom Spectr.:0 (?)\tR (V)\n400.0\t1.0\n402.0\t1.0\n****\nend\nScan 1 of 1 completed\n",
-        encoding="latin-1")
-    with pytest.raises(ValueError):
+def test_missing_xy_columns_in_series_mode_is_an_error(tmp_path, monkeypatch):
+    import processors.base_processor as bp
+
+    (tmp_path / "r_only.xls").write_text("placeholder")
+    monkeypatch.setattr(bp, "read_data_simple",
+                        lambda path, lock_in="830": {"Digikrom Spectr.:0 (?)": WL, "R (V)": np.ones(WL.size)})
+    with pytest.raises(ValueError, match=r"r_only\.xls has no X \(V\), Y \(V\) column"):
         _processor(tmp_path).load_lock_in_xy("r_only.xls")
-    rcf._data_cache.clear()
 
 
 def test_phase_mode_option_is_offered_for_ea_voltage_series():

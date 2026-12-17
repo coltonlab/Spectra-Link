@@ -99,6 +99,7 @@ class EATempProcessor(BaseProcessor):
                     "label": label,
                     "value": temp,
                     "phase_angle_deg": self.phase_angle_deg(ac_path),
+                    "ea_sigma": self._ea_sigma(int_ac, int_dc_safe, ac_path, dc_path),
                 })
 
         self.check_phase_angles({t["label"]: t["phase_angle_deg"] for t in traces}, "(EA Temp Series)")
@@ -125,6 +126,13 @@ class EATempProcessor(BaseProcessor):
                             trace["absorption"] = (wl_s, abs_vals)
 
         return traces
+
+    def _ea_sigma(self, x, t, ac_path, dc_path):
+        """1-sigma EA error (mOD) from both scans' noise; None if either is unknown."""
+        sigma_x, sigma_t = self.noise_of(ac_path), self.noise_of(dc_path)
+        if sigma_x is None or sigma_t is None:
+            return None
+        return cmf.ea_sigma(x, t, sigma_x, sigma_t)
 
     def _process_trace(self, wl, ea, settings, trace_idx):
         x, y = wl.copy(), ea.copy()

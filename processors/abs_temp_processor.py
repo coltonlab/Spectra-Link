@@ -58,10 +58,16 @@ class ABSTempProcessor(BaseProcessor):
                 with np.errstate(divide="ignore", invalid="ignore"):
                     ratio = np.asarray(int_s, dtype=float) / int_b_interp
                 abs_vals = self.absorbance_from_ratio(ratio, f"(ABS Temp Series, {temp} K)")
+                sigma_s, sigma_b = self.noise_of(rel_path), self.noise_of(data_files.get("blank_file"))
+                abs_sigma = (
+                    cmf.absorbance_sigma(int_s, int_b_interp, sigma_s, sigma_b)
+                    if sigma_s is not None and sigma_b is not None else None
+                )
                 
                 traces.append({
                     "wavelengths": wl_s,
                     "absorbance": abs_vals,
+                    "absorbance_sigma": abs_sigma,
                     "label": label,
                     "value": temp
                 })

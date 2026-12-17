@@ -13,9 +13,9 @@ We are restructuring it into Spectra-Link 2.0. The target design is in `docs/ARC
 - The repo lives inside OneDrive; if a file is briefly locked, retry rather than working around it.
 - GitHub remote: `SpectraLink` -> https://github.com/coltonlab/Spectra-Link.git
 
-## Current test status (2026-12-17, after Phase 1 items 1-13, Phase 2, the interim physics equations, fits on unprocessed data, reader edge cases, the acquisition-settings reader and the phase mode)
+## Current test status (2026-12-17, after Phase 1 items 1-13, Phase 2, the interim physics equations, fits on unprocessed data, reader edge cases, the acquisition-settings reader, the phase mode and per-point uncertainties)
 
-245 pass on a machine with the local golden sets (244 pass, 1 skip without them: `tests/test_golden_tool.py` verifies the sets in `golden_candidates/`, which are not in git).
+258 pass on a machine with the local golden sets (257 pass, 1 skip without them: `tests/test_golden_tool.py` verifies the sets in `golden_candidates/`, which are not in git).
 
 The physics equations (absorbance, EA, CD, gCD) and their setup values are at the top of `processors/public/colton_math_functions.py`, in `MeasurementSetup`. The values are interim (adopted 2026-12-17 from the recommendations in `docs/PHYSICS_DECISIONS_2026-12-15.md`); the user will set the final ones after changing the experiment table, at which point processors should build a `MeasurementSetup` from each experiment's metadata. Impedance is set aside (a trial that is on hold). Phase 1's exit still needs the final values and PI-approved golden outputs; candidate golden outputs are made with `tools/golden.py` (Absorption only so far).
 

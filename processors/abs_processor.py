@@ -6,6 +6,7 @@ from pathlib import Path
 from utils.project_manager import ProjectManager
 from utils.app_logger import logger # Import the global logger
 from processors.base_processor import BaseProcessor
+import processors.public.colton_math_functions as cmf
 from utils.constants import nm_to_ev, ev_to_nm
 
 # ──────────────────────────────────────────────────────────────────────────────
@@ -53,9 +54,16 @@ class ABSProcessor(BaseProcessor):
             wl_s, int_s = self.load_raw_data(rel_path, priority=abs_priority)
             if wl_s is not None:
                 abs_vals = self._calculate_absorbance(wl_s, int_s, wl_b, int_b)
+                sigma_s = self.noise_of(rel_path)
+                sigma_b = self.noise_of(data_files.get("blank_file"))
+                abs_sigma = None
+                if sigma_s is not None and sigma_b is not None:
+                    i0 = self.interp_scan(wl_s, wl_b, int_b, "blank (I0)", warn=False)
+                    abs_sigma = cmf.absorbance_sigma(int_s, i0, sigma_s, sigma_b)
                 traces.append({
                     "wavelengths": wl_s,
                     "absorbance": abs_vals,
+                    "absorbance_sigma": abs_sigma,
                     "label": label
                 })
 

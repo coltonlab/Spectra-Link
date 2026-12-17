@@ -160,7 +160,7 @@ class BaseProcessor:
         previous = getattr(self, "last_warning", None)
         self.last_warning = f"{previous}\n{message}" if previous else message
 
-    def interp_scan(self, wl_target, wl_source, values_source, what: str, context: str = ""):
+    def interp_scan(self, wl_target, wl_source, values_source, what: str, context: str = "", warn: bool = True):
         """Interpolate one scan onto another scan's wavelengths, in nm.
 
         Linear interpolation, as before, with three safeguards:
@@ -172,6 +172,8 @@ class BaseProcessor:
         lies inside the source's range, ValueError is raised.
 
         what: names the source scan in messages, e.g. "DC (transmission)".
+        warn: False when the same interpolation was already done (and warned
+        about) for the values, e.g. to put an uncertainty on the same grid.
         """
         x_t = np.asarray(wl_target, dtype=float)
         x_s = np.asarray(wl_source, dtype=float).ravel()
@@ -195,7 +197,7 @@ class BaseProcessor:
             )
         out = np.where(inside, np.interp(x_t, x_s, y_s), np.nan)
         n_out = int(np.count_nonzero(~inside & np.isfinite(x_t)))
-        if n_out:
+        if n_out and warn:
             self.add_warning(
                 f"{n_out} of {x_t.size} points lie outside the {what} scan ({lo:g}-{hi:g} nm) "
                 f"and are shown as gaps. {context}".rstrip()
@@ -263,6 +265,25 @@ class BaseProcessor:
             return recorded_phase_angle_deg(str(Path(parent.base_dir) / Path(rel)), self.dual_lock_in)
         except FileNotFoundError:
             return None
+
+    def noise_of(self, rel_path) -> float | None:
+        """Per-point noise (1 sigma, V) of a lock-in scan, from its phased Y.
+
+        cmf.lock_in_noise on the file's 'Y (V) Phased' column (see there for
+        the assumptions). None when the file has no phased Y (no lock-in
+        quadrature to estimate from) or there is no file on disk to look at.
+        """
+        rel = self.rel_path_str(rel_path)
+        parent = getattr(self, "parent_window", None)
+        if rel is None or parent is None:
+            return None
+        full_path = Path(parent.base_dir) / Path(rel)
+        if not raw_file_exists(full_path):
+            return None
+        data = read_data_simple(str(full_path), lock_in=self.dual_lock_in)
+        if not data or "Y (V) Phased" not in data:
+            return None
+        return cmf.lock_in_noise(data["Y (V) Phased"])
 
     def check_phase_angles(self, angles: dict, context: str = "") -> None:
         """Warn about per-file phase angles near ±90 deg (label -> angle in deg)."""

@@ -178,6 +178,120 @@ def dissymmetry_factor(cd_mdeg, absorbance_od, setup: MeasurementSetup = DEFAULT
         return np.where(valid, (cd_mdeg / ELLIPTICITY_MDEG_PER_OD) / np.where(valid, absorbance_od, 1.0), np.nan)
 
 
+# ==========================================================================
+# UNCERTAINTIES (1 sigma) of the quantities above
+# ==========================================================================
+# First-order (linear) propagation of independent errors through the
+# equations above: sigma_f^2 = sum_i (df/dx_i)^2 sigma_i^2. The equations are
+# not changed. Errors of different files are independent; the small
+# correlation through a shared Trans file in gCD is neglected (its relative
+# error is ~1e-3 in the lab's scans). Inputs are per-point 1-sigma errors in
+# the same units as the readings (V); scalars broadcast.
+
+
+def lock_in_noise(y_quadrature) -> float:
+    """Per-point noise (1 sigma, V) of a lock-in scan from its quadrature channel.
+
+    sigma = std(diff(Y'), ddof=1) / sqrt(2)
+
+    Y' is the phased Y (the channel with no signal). If Y'_i = r_i + n_i with
+    r a slowly varying residual and n white noise of variance sigma^2, then
+    Y'_{i+1} - Y'_i = (r_{i+1} - r_i) + (n_{i+1} - n_i) and
+    Var(n_{i+1} - n_i) = 2 sigma^2; differencing removes the slow residual.
+
+    Assumes: the lock-in noise is the same in X' and Y' (true for additive
+    white noise), consecutive points are independent (dwell time of several
+    time constants), and the residual signal in Y' varies slowly. Noise that
+    scales with the signal (lamp drift) appears in X' only, so where the
+    signal is large this is a lower bound.
+
+    Hand check: Y' = [0, 1, 0, 1] -> diffs [1, -1, 1], std (ddof 1) = sqrt(4/3),
+    sigma = sqrt(4/3)/sqrt(2) = sqrt(2/3) = 0.816497.
+
+    Raises ValueError with fewer than 3 finite points.
+    """
+    y = np.asarray(y_quadrature, dtype=float)
+    y = y[np.isfinite(y)]
+    if y.size < 3:
+        raise ValueError(f"lock_in_noise needs at least 3 finite points, got {y.size}.")
+    return float(np.std(np.diff(y), ddof=1) / np.sqrt(2.0))
+
+
+def absorbance_sigma(v_sample, v_blank, sigma_sample, sigma_blank) -> np.ndarray:
+    """1-sigma error of A = -log10(V_s / V_b), in OD.
+
+    dA/dV_s = -1/(ln10 V_s),  dA/dV_b = +1/(ln10 V_b), so
+    sigma_A = (1/ln10) sqrt((sigma_s/V_s)^2 + (sigma_b/V_b)^2).
+
+    Hand check: V_s = 0.1, V_b = 1, sigma_s = 0.001, sigma_b = 0.01 V ->
+    sqrt(0.01^2 + 0.01^2)/2.302585 = 0.00614185 OD. NaN where A is undefined.
+    """
+    vs = np.asarray(v_sample, dtype=float)
+    vb = np.asarray(v_blank, dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = vs / vb
+        valid = np.isfinite(ratio) & (ratio > 0)
+        s = np.hypot(np.asarray(sigma_sample, dtype=float) / vs, np.asarray(sigma_blank, dtype=float) / vb)
+    return np.where(valid, s / np.log(10.0), np.nan)
+
+
+def ea_sigma(voltage_X, trans, sigma_X, sigma_T, setup: MeasurementSetup = DEFAULT_SETUP) -> np.ndarray:
+    """1-sigma error of the EA signal (function EA), in mOD.
+
+    With r = c_ac X / (c_dc T) and dA = -(1000 s/ln10) ln(1 + r):
+        d(dA)/dX = -(1000 s/ln10) c_ac / (c_dc T (1 + r))
+        d(dA)/dT = +(1000 s/ln10) r / (T (1 + r))
+    so sigma = (1000/ln10) / |1 + r| * sqrt((c_ac sigma_X / (c_dc T))^2 + (r sigma_T / T)^2).
+
+    Hand check (default setup, c_ac/c_dc = 2/pi): X = -1e-3 V, T = 1 V,
+    sigma_X = 1e-5 V, sigma_T = 1e-3 V: r = -6.36620e-4, terms 6.36620e-6
+    and -6.36620e-7, sigma = 434.2945 * 6.39795e-6 / 0.999363 = 2.78036e-3 mOD.
+    """
+    x = np.asarray(voltage_X, dtype=float)
+    t = np.asarray(trans, dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        r = setup.ac_factor * x / (setup.dc_factor * t)
+        a = setup.ac_factor * np.asarray(sigma_X, dtype=float) / (setup.dc_factor * t)
+        b = r * np.asarray(sigma_T, dtype=float) / t
+        return 1000.0 / np.log(10.0) / np.abs(1.0 + r) * np.hypot(a, b)
+
+
+def cd_sigma(AC, DC, sigma_AC, sigma_DC, setup: MeasurementSetup = DEFAULT_SETUP) -> np.ndarray:
+    """1-sigma error of the CD signal (function circular_dichrosim), in mdeg.
+
+    theta = G X / V with G = s K c_ac / (ln10 J1(delta0) c_dc), so
+    sigma = |G| sqrt((sigma_X / V)^2 + (X sigma_V / V^2)^2).
+
+    Hand check (default setup, G = 17577.116 mdeg): X = 0.1 V, V = 2 V,
+    sigma_X = 1e-3 V, sigma_V = 2e-3 V: sqrt(2.5e-7 + 2.5e-9) = 5.02494e-4,
+    sigma = 8.83239 mdeg (theta = 878.856 mdeg).
+    """
+    g = ELLIPTICITY_MDEG_PER_OD * setup.ac_factor / (
+        np.log(10.0) * sps.j1(setup.pem_retardation_rad) * setup.dc_factor
+    )
+    x = np.asarray(AC, dtype=float)
+    v = np.asarray(DC, dtype=float)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return abs(g) * np.hypot(np.asarray(sigma_AC, dtype=float) / v, x * np.asarray(sigma_DC, dtype=float) / v**2)
+
+
+def gcd_sigma(cd_mdeg, sigma_cd, absorbance_od, sigma_absorbance, setup: MeasurementSetup = DEFAULT_SETUP) -> np.ndarray:
+    """1-sigma error of g = theta / (K A) (function dissymmetry_factor), dimensionless.
+
+    sigma_g = (1/K) sqrt((sigma_theta / A)^2 + (theta sigma_A / A^2)^2), NaN where
+    g is (A <= A_min or not finite).
+
+    Hand check: theta = 329.821 mdeg, sigma_theta = 3.29821 mdeg, A = 1 OD,
+    sigma_A = 0.01 OD -> sqrt(3.29821^2 + 3.29821^2)/32982.1 = 1.41421e-4 (g = 0.01).
+    """
+    th = np.asarray(cd_mdeg, dtype=float)
+    a = np.asarray(absorbance_od, dtype=float)
+    valid = np.isfinite(a) & (a > setup.gcd_min_absorbance)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        s = np.hypot(np.asarray(sigma_cd, dtype=float) / a, th * np.asarray(sigma_absorbance, dtype=float) / a**2)
+    return np.where(valid, s / ELLIPTICITY_MDEG_PER_OD, np.nan)
+
+
 
 def series_phase_angle(xs, ys) -> float:
     """One lock-in phase angle (rad) for several scans of the same setup.

@@ -54,6 +54,12 @@ class CDProcessor(BaseProcessor):
         cd_values = self._calculate_circular_dichroism(
             wl_cd, cd_ac, wl_trans, trans_dc
         )
+        # 1-sigma errors from each lock-in scan's noise (None if unknown)
+        sigma_cd_ac, sigma_trans = self.noise_of(cd_file), self.noise_of(trans_file)
+        cd_err = None
+        if sigma_cd_ac is not None and sigma_trans is not None:
+            trans_on_cd = self.interp_scan(wl_cd, wl_trans, trans_dc, "Trans (DC)", warn=False)
+            cd_err = cmf.cd_sigma(cd_ac, trans_on_cd, sigma_cd_ac, sigma_trans)
         if settings.get("show_gcd"):
             wl_blank, blank_dc = self.load_raw_data(
                 data_files.get("blank_file"),
@@ -62,6 +68,7 @@ class CDProcessor(BaseProcessor):
             if wl_blank is None or blank_dc is None:
                 logger.warning("gCD processing requires a readable Blank input file.")
                 return []
+            theta = cd_values
             cd_values = self._calculate_gcd(
                 wl_cd,
                 cd_values,
@@ -70,10 +77,21 @@ class CDProcessor(BaseProcessor):
                 wl_blank,
                 blank_dc,
             )
+            sigma_blank = self.noise_of(data_files.get("blank_file"))
+            if cd_err is not None and sigma_blank is not None:
+                v_t = self.interp_scan(wl_cd, wl_trans, trans_dc, "Trans (DC)", warn=False)
+                v_b = self.interp_scan(wl_cd, wl_blank, blank_dc, "blank", warn=False)
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    absorbance = cmf.absorbance_from_ratio(v_t / v_b)
+                a_err = cmf.absorbance_sigma(v_t, v_b, sigma_trans, sigma_blank)
+                cd_err = cmf.gcd_sigma(theta, cd_err, absorbance, a_err)
+            else:
+                cd_err = None
 
         return [{
             "wavelengths": wl_cd,
             "cd": cd_values,
+            "cd_sigma": cd_err,   # same unit as "cd": mdeg, or dimensionless for gCD
             "label": label,
         }]
 
