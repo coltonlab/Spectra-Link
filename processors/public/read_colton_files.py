@@ -13,27 +13,51 @@ from utils.app_logger import logger
 from utils.multi_scan_import import open_raw_text, raw_file_exists, raw_file_mtime
 from processors.public.colton_math_functions import phase_data, phase_data_experiemnt
 
-# module-level cache
+# module-level cache, keyed by (file path, lock-in choice)
 _data_cache = {}
+
+#: Lock-in to read from a file recorded with two lock-ins (columns X810/Y810/R810
+#: and X830/Y830/R830). "830" is the SR830 and was the only choice before.
+DUAL_LOCK_IN_CHOICES = ("830", "810")
+DEFAULT_DUAL_LOCK_IN = "830"
+
+
+def check_dual_lock_in(lock_in) -> str:
+    """Return the lock-in choice as "830" or "810"; raise ValueError otherwise.
+
+    Accepts "830", "810", "SR830", "SR810" (any case) or the numbers 830/810.
+    """
+    text = str(lock_in).strip().upper().removeprefix("SR")
+    if text not in DUAL_LOCK_IN_CHOICES:
+        raise ValueError(
+            f"Unknown lock-in {lock_in!r} for a two-lock-in file; choose one of {DUAL_LOCK_IN_CHOICES}."
+        )
+    return text
 
 
 
 '''
 read_trans_data reads in the data and phases in accordance to the way the data is outputted.
 '''
-def read_data_simple(file_path):
+def read_data_simple(file_path, lock_in=DEFAULT_DUAL_LOCK_IN):
     """
     Loads data and returns a dictionary of raw NumPy arrays.
     This is much less 'complicated' than passing DataFrames around.
+
+    lock_in: which lock-in to use when the file holds two ("830" for the
+    SR830, "810" for the SR810); its X, Y, R columns are returned as
+    "X (V)", "Y (V)", "R (V)". Ignored for single-lock-in files.
     """
+    lock_in = check_dual_lock_in(lock_in)
     # file_path may be a plain file or a multi-scan reference '<file>|scan<N>'
     if not raw_file_exists(file_path):
         return None
 
     # Check modification time to see if file has changed since last load
     mtime = raw_file_mtime(file_path)
-    if file_path in _data_cache:
-        cached_mtime, cached_data = _data_cache[file_path]
+    cache_key = (file_path, lock_in)
+    if cache_key in _data_cache:
+        cached_mtime, cached_data = _data_cache[cache_key]
         if cached_mtime == mtime:
             return cached_data
 
@@ -69,23 +93,13 @@ def read_data_simple(file_path):
                 df = pd.read_csv(f, sep='\t', skiprows=15, skipfooter=3, engine='python')
             logger.warning(f"Could not detect header, loaded with generic settings. File: {file_path}")
         
-        # 3. Handle double lock-in selection
+        # 3. Two lock-ins: keep the chosen one's columns under generic labels
         if is_double:
-            # --- MANUAL TOGGLES ---
-            # Set one to True and the other to False to select the desired lock-in data
-            USE_830 = True
-            USE_810 = False
-            # ----------------------
-
             wl_col = "Digikrom Spectr.:0 (?)"
-            if USE_830:
-                # Extract 830 data and rename to generic labels for processing
-                df = df[[wl_col, "X830 (V)", "Y830 (V)", "R830 (V)"]].copy()
-                df.columns = [wl_col, "X (V)", "Y (V)", "R (V)"]
-            elif USE_810:
-                # Extract 810 data and rename to generic labels for processing
-                df = df[[wl_col, "X810 (V)", "Y810 (V)", "R810 (V)"]].copy()
-                df.columns = [wl_col, "X (V)", "Y (V)", "R (V)"]
+            cols = [f"X{lock_in} (V)", f"Y{lock_in} (V)", f"R{lock_in} (V)"]
+            df = df[[wl_col, *cols]].copy()
+            df.columns = [wl_col, "X (V)", "Y (V)", "R (V)"]
+            logger.info(f"Using the SR{lock_in} columns of the two-lock-in file {file_path}")
 
         # 4. Phase the data while it is still a DataFrame
         # Ensure 'X (V)' and 'Y (V)' exist before phasing
@@ -97,7 +111,7 @@ def read_data_simple(file_path):
         # 5. Convert to a simple dictionary of NumPy arrays
         data_dict = {col: df[col].to_numpy() for col in df.columns}
 
-        _data_cache[file_path] = (mtime, data_dict)
+        _data_cache[cache_key] = (mtime, data_dict)
         return data_dict
     except Exception as e:
         logger.exception(f"Error in read_data_simple for file: {file_path}")

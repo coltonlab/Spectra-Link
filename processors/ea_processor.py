@@ -28,6 +28,7 @@ class EAProcessor(BaseProcessor):
     def _load_traces(self, json_data, settings=None):
         """Load traces from the current experiment JSON."""
         settings = settings or {}
+        self.use_reader_settings(settings)
         data_files = json_data.get("data_files", {})
         tech = json_data.get("core", {}).get("technique", "")
         
@@ -67,7 +68,10 @@ class EAProcessor(BaseProcessor):
                 for voltage, voltage_df in voltage_data.items():
                     wavelengths = voltage_df["Digikrom Spectr.:0 (?)"].to_numpy()
                     intensity = voltage_df["X (V) Phased"].to_numpy()
-                    dc_interp = self.mask_zero_dc(np.interp(wavelengths, wl_dc, int_dc), "(EA Voltage Series)")
+                    dc_interp = self.mask_zero_dc(
+                        self.interp_scan(wavelengths, wl_dc, int_dc, "DC (transmission)", f"(EA Voltage Series, {voltage:g} V)"),
+                        "(EA Voltage Series)",
+                    )
                     ea_vals = cmf.EA(intensity, dc_interp)
                     voltage_label = f"{voltage:g} V"
                     if settings.get("legend_label"):
@@ -103,7 +107,10 @@ class EAProcessor(BaseProcessor):
             wl_ac, int_ac = self.load_raw_data(rel_path)
             if wl_ac is not None:
                 # Interpolate DC onto AC wavelengths
-                int_dc_interp = self.mask_zero_dc(np.interp(wl_ac, wl_dc, int_dc), "(EA Voltage Series)")
+                int_dc_interp = self.mask_zero_dc(
+                    self.interp_scan(wl_ac, wl_dc, int_dc, "DC (transmission)", f"(EA, {label})"),
+                    "(EA Voltage Series)",
+                )
                 # EA in mOD: cmf.EA (equations at the top of colton_math_functions.py)
                 ea_vals = cmf.EA(int_ac, int_dc_interp)
                 

@@ -25,6 +25,7 @@ class ABSProcessor(BaseProcessor):
     def _load_traces(self, json_data, json_path=None, settings=None):
         """Load traces from the current experiment JSON."""
         settings = settings or {}
+        self.use_reader_settings(settings)
         data_files = json_data.get("data_files", {})
         
         # Extract the "Global Sample Name" from the experiment's folder structure
@@ -75,7 +76,7 @@ class ABSProcessor(BaseProcessor):
                 "Absorption needs a blank (I0) scan: the experiment has no blank file, or it could not be read."
             )
 
-        i0 = np.interp(wl_s, wl_b, int_b)
+        i0 = self.interp_scan(wl_s, wl_b, int_b, "blank (I0)", "(Absorption)")
         with np.errstate(divide='ignore', invalid='ignore'):
             ratio = np.asarray(int_s, dtype=float) / i0
         return self.absorbance_from_ratio(ratio, "(Absorption)")

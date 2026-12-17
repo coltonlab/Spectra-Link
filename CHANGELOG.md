@@ -47,6 +47,17 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
   nm when "convert to eV" was off). Points that are not finite are left out of
   the fit. Fits made with display options on will give different results;
   K-analysis ranges saved in nm need redrawing.
+- **Scans are combined only where they overlap.** When the DC, blank or
+  Trans scan is interpolated onto the AC or sample wavelengths, points
+  outside its range are now gaps, with a warning that counts them. Before,
+  the end value was repeated across the missing range. Scans that do not
+  overlap at all are an error, and a scan recorded with decreasing
+  wavelengths is sorted first; before, interpolating one gave wrong values
+  with no error. Experiments whose scans cover the same range are unchanged.
+- **Two-lock-in files: the lock-in is a setting.** `analysis_settings
+  ["dual_lock_in"]` = "830" (default, as before) or "810" picks which lock-in's
+  X, Y, R columns are read. An unknown value is an error. Before, the choice
+  was a hard-coded toggle in `read_colton_files.py`.
 - **Fits keep their uncertainties.** The absorption, ABS-temperature and EA
   absorption fitters store exact fitted values (no longer rounded to the slider
   grid or clipped to the slider range) and report value ± 1σ from the fit

@@ -17,6 +17,7 @@ class ABSTempProcessor(BaseProcessor):
 
     def _load_traces(self, json_data, settings=None):
         settings = settings or {}
+        self.use_reader_settings(settings)
         data_files = json_data.get("data_files", {})
         traces = []
         
@@ -52,7 +53,7 @@ class ABSTempProcessor(BaseProcessor):
             if wl_s is None: continue # Skip this scan if data couldn't be loaded
             if wl_s is not None:
                 # Interpolate blank onto sample wavelengths
-                int_b_interp = np.interp(wl_s, wl_b, int_b)
+                int_b_interp = self.interp_scan(wl_s, wl_b, int_b, "blank (I0)", f"(ABS Temp Series, {temp} K)")
                 # Signals as measured (no absolute value): a negative point becomes a gap
                 with np.errstate(divide="ignore", invalid="ignore"):
                     ratio = np.asarray(int_s, dtype=float) / int_b_interp

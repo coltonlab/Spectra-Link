@@ -12,6 +12,7 @@ class CDSeriesProcessor(CDProcessor):
 
     def _load_traces(self, json_data, settings=None):
         settings = settings or {}
+        self.use_reader_settings(settings)
         data_files = json_data.get("data_files", {})
         scan_list = data_files.get("temperature_scans", [])
         if not scan_list:

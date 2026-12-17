@@ -27,6 +27,7 @@ class EATempProcessor(BaseProcessor):
         """
         data_files = json_data.get("data_files", {})
         settings = settings or {}
+        self.use_reader_settings(settings)
         # Files associated with a local parameter (Temperature) are stored here
         scan_list = data_files.get("temperature_scans", [])
         
@@ -76,7 +77,10 @@ class EATempProcessor(BaseProcessor):
 
             if wl_ac is not None and wl_dc is not None:
                 # Safety: Ensure DC isn't zero to avoid NaNs/Infs
-                int_dc_safe = self.mask_zero_dc(np.interp(wl_ac, wl_dc, int_dc), f"(EA Temp Series, {temp} K)")
+                int_dc_safe = self.mask_zero_dc(
+                    self.interp_scan(wl_ac, wl_dc, int_dc, "DC (transmission)", f"(EA Temp Series, {temp} K)"),
+                    f"(EA Temp Series, {temp} K)",
+                )
 
                 ea_vals = cmf.EA(int_ac, int_dc_safe)
                 
@@ -111,7 +115,7 @@ class EATempProcessor(BaseProcessor):
                     if dc_path:
                         wl_s, int_s = self.load_raw_data(dc_path, priority=self.DC_COLUMN_PRIORITY)
                         if wl_s is not None:
-                            i0 = np.interp(wl_s, wl_b, int_b)
+                            i0 = self.interp_scan(wl_s, wl_b, int_b, "blank (I0)", f"(EA Temp overlay, {temp} K)")
                             with np.errstate(divide="ignore", invalid="ignore"):
                                 ratio = int_s / i0
                             abs_vals = self.absorbance_from_ratio(ratio, f"(EA Temp overlay, {temp} K)")

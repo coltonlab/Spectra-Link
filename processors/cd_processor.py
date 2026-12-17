@@ -23,6 +23,7 @@ class CDProcessor(BaseProcessor):
     def _load_traces(self, json_data, json_path=None, settings=None):
         """Load the Trans (DC) and CD (AC) files and calculate CD traces."""
         settings = settings or {}
+        self.use_reader_settings(settings)
         data_files = json_data.get("data_files", {})
 
         target_path = json_path or self.data_path
@@ -81,7 +82,9 @@ class CDProcessor(BaseProcessor):
         if wl_cd is None or cd_ac is None or wl_trans is None or trans_dc is None:
             return None
 
-        trans_dc_interp = self.mask_zero_dc(np.interp(wl_cd, wl_trans, trans_dc), "(CD)")
+        trans_dc_interp = self.mask_zero_dc(
+            self.interp_scan(wl_cd, wl_trans, trans_dc, "Trans (DC)", "(CD)"), "(CD)"
+        )
         return cmf.circular_dichrosim(cd_ac, trans_dc_interp)
 
     def _calculate_gcd(self, wl_cd, cd_values, wl_trans, trans_dc, wl_blank, blank_dc):
@@ -90,8 +93,8 @@ class CDProcessor(BaseProcessor):
         A = -log10(V_trans / V_blank) from the Trans and Blank scans,
         interpolated onto the CD wavelengths, signals used as measured.
         """
-        trans_interp = np.interp(wl_cd, wl_trans, trans_dc)
-        blank_interp = np.interp(wl_cd, wl_blank, blank_dc)
+        trans_interp = self.interp_scan(wl_cd, wl_trans, trans_dc, "Trans (DC)", "(gCD)")
+        blank_interp = self.interp_scan(wl_cd, wl_blank, blank_dc, "blank", "(gCD)")
         with np.errstate(divide="ignore", invalid="ignore"):
             ratio = trans_interp / blank_interp
         absorbance = self.absorbance_from_ratio(ratio, "(gCD)")

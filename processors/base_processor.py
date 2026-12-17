@@ -4,7 +4,11 @@ from pathlib import Path
 import json
 from utils.project_manager import ProjectManager
 import processors.public.colton_math_functions as cmf
-from processors.public.read_colton_files import read_data_simple
+from processors.public.read_colton_files import (
+    DEFAULT_DUAL_LOCK_IN,
+    check_dual_lock_in,
+    read_data_simple,
+)
 from utils.multi_scan_import import raw_file_exists
 from utils.app_logger import logger # Import the global logger
 
@@ -14,6 +18,16 @@ class BaseProcessor:
     #: Columns for a DC (transmission or blank) level, best first. The lock-in
     #: magnitude R is always positive; a phased X can come out negative.
     DC_COLUMN_PRIORITY = ["R (V)", "X (V) Phased", "X (V) Phased Average", "Phased (V)", "X (V)"]
+
+    #: Lock-in read from files recorded with two lock-ins ("830" or "810").
+    #: Set per experiment from analysis_settings["dual_lock_in"] by
+    #: use_reader_settings(); the default is the SR830, as before.
+    dual_lock_in: str = DEFAULT_DUAL_LOCK_IN
+
+    #: How far (nm) a wavelength may lie outside the scan it is interpolated
+    #: from and still take that scan's end value: half the 0.001 nm step to
+    #: which the scan files record wavelengths. Anything further is a gap.
+    INTERP_EDGE_TOLERANCE_NM = 5e-4
 
     def __init__(self, parent_window, data_path=None):
         self.parent_window = parent_window
@@ -107,10 +121,12 @@ class BaseProcessor:
         """
         dc = np.asarray(dc, dtype=float)
         bad = ~np.isfinite(dc) | (dc == 0)
-        n_bad = int(np.count_nonzero(bad))
-        if n_bad:
+        # NaN points are already gaps (e.g. outside the scan, warned about
+        # by interp_scan); only newly masked zero or infinite points are counted.
+        n_new = int(np.count_nonzero((dc == 0) | np.isinf(dc)))
+        if n_new:
             logger.warning(
-                f"DC signal is zero or not finite at {n_bad} of {dc.size} points; "
+                f"DC signal is zero or infinite at {n_new} of {dc.size} points; "
                 f"shown as gaps. {context}".rstrip()
             )
         return np.where(bad, np.nan, dc)
@@ -120,8 +136,68 @@ class BaseProcessor:
         data = json_data if json_data is not None else self.get_json_data()
         return data.get("analysis_settings", {})
 
+    def use_reader_settings(self, settings) -> None:
+        """Take reader options from the experiment's analysis_settings.
+
+        ``dual_lock_in``: "830" (default) or "810", the lock-in to read from
+        files recorded with two. An unknown value raises ValueError.
+        """
+        choice = (settings or {}).get("dual_lock_in", DEFAULT_DUAL_LOCK_IN)
+        self.dual_lock_in = check_dual_lock_in(choice)
+
+    def add_warning(self, message: str) -> None:
+        """Log a caveat and add it to last_warning, which the GUI shows."""
+        logger.warning(message)
+        previous = getattr(self, "last_warning", None)
+        self.last_warning = f"{previous}\n{message}" if previous else message
+
+    def interp_scan(self, wl_target, wl_source, values_source, what: str, context: str = ""):
+        """Interpolate one scan onto another scan's wavelengths, in nm.
+
+        Linear interpolation, as before, with three safeguards:
+        the source is sorted by wavelength (np.interp silently returns wrong
+        values for a decreasing scan) and its non-finite points are dropped;
+        target wavelengths outside the source's range (beyond
+        INTERP_EDGE_TOLERANCE_NM) become NaN instead of repeating the end
+        value, with a warning saying how many; and if no target wavelength
+        lies inside the source's range, ValueError is raised.
+
+        what: names the source scan in messages, e.g. "DC (transmission)".
+        """
+        x_t = np.asarray(wl_target, dtype=float)
+        x_s = np.asarray(wl_source, dtype=float).ravel()
+        y_s = np.asarray(values_source, dtype=float).ravel()
+        if x_s.shape != y_s.shape:
+            raise ValueError(f"{what} scan has {x_s.size} wavelengths but {y_s.size} values. {context}".rstrip())
+        good = np.isfinite(x_s) & np.isfinite(y_s)
+        x_s, y_s = x_s[good], y_s[good]
+        if x_s.size == 0:
+            raise ValueError(f"{what} scan has no finite points to interpolate. {context}".rstrip())
+        order = np.argsort(x_s, kind="stable")
+        x_s, y_s = x_s[order], y_s[order]
+
+        lo, hi = x_s[0], x_s[-1]
+        tol = self.INTERP_EDGE_TOLERANCE_NM
+        inside = (x_t >= lo - tol) & (x_t <= hi + tol)
+        if not np.any(inside):
+            raise ValueError(
+                f"{what} scan ({lo:g}-{hi:g} nm) does not overlap the wavelengths it is needed at "
+                f"({np.nanmin(x_t):g}-{np.nanmax(x_t):g} nm). {context}".rstrip()
+            )
+        out = np.where(inside, np.interp(x_t, x_s, y_s), np.nan)
+        n_out = int(np.count_nonzero(~inside & np.isfinite(x_t)))
+        if n_out:
+            self.add_warning(
+                f"{n_out} of {x_t.size} points lie outside the {what} scan ({lo:g}-{hi:g} nm) "
+                f"and are shown as gaps. {context}".rstrip()
+            )
+        return out
+
     def load_raw_data(self, rel_path, priority=None):
-        """Standardized data loader for all children."""
+        """Standardized data loader for all children.
+
+        Files recorded with two lock-ins are read with ``self.dual_lock_in``.
+        """
         # Handle input types (dict from JSON or Path objects)
         if isinstance(rel_path, dict):
             rel_path = rel_path.get("path") or rel_path.get("file")
@@ -138,7 +214,7 @@ class BaseProcessor:
             return None, None
 
         try:
-            data_dict = read_data_simple(str(full_path))
+            data_dict = read_data_simple(str(full_path), lock_in=self.dual_lock_in)
             if not data_dict:
                 logger.warning(f"File loaded but contained no data: {rel_path}")
                 return None, None
