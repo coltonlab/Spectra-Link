@@ -108,12 +108,28 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
 - `processors/public/export_colton_data.py` and `plot_colton_graphs.py` are
   retired (they called functions that no longer exist) and raise on import.
 
+### Added
+
+- `processors/public/acquisition_settings.py` reads what the scan program
+  recorded about each scan: the file header (slits, lock-in model, serial,
+  time constant, reference frequency, sensitivity, phase, dwell time), the
+  footer (scans completed) and the `Settings/` files (`.reader`, `.scanner`,
+  `.xml.scanreader`: scanner and reader choice). Disagreements between the
+  header and a settings file are reported. `suggest_measurement_setup` turns
+  an experiment's AC and DC scan settings into suggested `MeasurementSetup`
+  factors (c_ac, c_dc), each with its reason, lists what the files cannot
+  determine (PEM retardation, signs, A_min) and notes things to check, such as
+  dwell times shorter than about 5 lock-in time constants. It changes no
+  processing; it is there to fill in the experiment table.
+
 ### Repository
 
 - `pyproject.toml` (package `spectralink`, `src/` layout, uv lock file),
   GitHub Actions CI (ruff, import-linter layer rule, tests on Windows and
   Ubuntu, Python 3.11 and 3.13), `src/spectralink` layer skeleton.
-- Lab data, a thesis PDF and scratch files removed from git (still in history).
+- Lab data, a thesis PDF and scratch files removed from git, and on
+  2026-12-17 from the whole history (force-pushed; old clones must not be
+  pushed).
 - `tools/golden.py` makes candidate golden outputs from real experiments
   (values, input hashes, formula, code commit) for PI approval and verifies
   them; the sets stay out of git in `golden_candidates/`.
