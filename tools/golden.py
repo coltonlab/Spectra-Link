@@ -19,6 +19,7 @@ give two sets: CD (mdeg) and gCD (dimensionless).
 Usage (from the repo root):
     py tools/golden.py make  <experiment.json> [...]   # write candidate sets
     py tools/golden.py verify [<set folder> ...]       # recompute and compare
+    py tools/golden.py verify --engine 2.0 [...]       # the same with the 2.0 techniques
 """
 
 from __future__ import annotations
@@ -159,6 +160,32 @@ def compute(metadata: dict, json_path: Path, base_dir: Path, variant: str = "") 
     return out
 
 
+def compute_v2(metadata: dict, json_path: Path, base_dir: Path, variant: str = "") -> list[dict]:
+    """Run the 2.0 technique; the same output as compute()."""
+    import utils.v2_bridge  # noqa: F401  (src/ on the path)
+    from spectralink.techniques import ExperimentInput, get_technique
+
+    technique = technique_of(metadata)
+    spec = variants_of(technique).get(variant)
+    if spec is None:
+        raise GoldenError(f"{technique} has no golden variant {variant!r}.")
+    experiment = ExperimentInput(metadata, Path(base_dir), Path(json_path))
+    result = get_technique(technique)(experiment, settings=dict(spec.get("settings", {}))).traces()
+    return [
+        {
+            "label": str(t.meta.get("label", f"trace {i}")),
+            "x": np.asarray(t.x.values, dtype=float),
+            "y": np.asarray(t.y, dtype=float),
+            "sigma": None if t.y_err is None else np.asarray(t.y_err, dtype=float),
+        }
+        for i, t in enumerate(result.traces)
+    ]
+
+
+#: Code that can recompute a golden set: engine -> name of its compute function.
+ENGINES = {"1.x": "compute", "2.0": "compute_v2"}
+
+
 def setup_values() -> dict:
     """The MeasurementSetup the formulas use now (interim values)."""
     from processors.public.colton_math_functions import DEFAULT_SETUP
@@ -272,8 +299,8 @@ def _compare(name: str, what: str, new: np.ndarray, ref: np.ndarray) -> list[str
     return [f"{name}: {what} differ (max relative difference {worst:.3g})"]
 
 
-def verify(folder: Path) -> list[str]:
-    """Recompute a golden set; returns a list of differences (empty = reproduces)."""
+def verify(folder: Path, engine: str = "1.x") -> list[str]:
+    """Recompute a golden set with the 1.x or 2.0 code; returns the differences (empty = reproduces)."""
     manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
     problems = []
     for item in manifest["inputs"]:
@@ -284,8 +311,9 @@ def verify(folder: Path) -> list[str]:
             problems.append(f"input changed: {path}")
     json_path = Path(manifest["experiment_json"])
     metadata = json.loads(json_path.read_text(encoding="utf-8"))
-    traces = compute(metadata, json_path, Path(manifest.get("base_dir") or json_path.parent),
-                     manifest.get("variant", ""))
+    compute_with = globals()[ENGINES[engine]]
+    traces = compute_with(metadata, json_path, Path(manifest.get("base_dir") or json_path.parent),
+                          manifest.get("variant", ""))
     if len(traces) != len(manifest["traces"]):
         return [*problems, f"{len(traces)} traces, golden set has {len(manifest['traces'])}"]
     for trace, info in zip(traces, manifest["traces"], strict=True):
@@ -314,6 +342,7 @@ def main(argv=None) -> int:
     p_make.add_argument("--base-dir", type=Path, default=None, help="root for relative data paths")
     p_verify = sub.add_parser("verify", help="recompute golden sets and compare")
     p_verify.add_argument("folders", nargs="*", type=Path)
+    p_verify.add_argument("--engine", choices=sorted(ENGINES), default="1.x", help="code to recompute with")
     args = parser.parse_args(argv)
 
     if args.command == "make":
@@ -324,7 +353,7 @@ def main(argv=None) -> int:
     folders = args.folders or sorted(p.parent for p in GOLDEN_DIR.glob("*/manifest.json"))
     failed = 0
     for folder in folders:
-        problems = verify(folder)
+        problems = verify(folder, args.engine)
         print(f"{'OK  ' if not problems else 'FAIL'} {folder.name}")
         for line in problems:
             print(f"     {line}")

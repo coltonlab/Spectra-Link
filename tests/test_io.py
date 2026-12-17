@@ -292,7 +292,7 @@ def test_tied_readers_are_an_error(tmp_path, monkeypatch):
         def sniff(cls, source):
             return 1.0
 
-        def read(self, source, *, profile=None, options=None):
+        def read(self, source, **kwargs):
             return []
 
     class AlsoSure(Sure):
@@ -343,3 +343,17 @@ def test_1x_acquisition_settings_is_the_io_module():
     assert old.AcquisitionSettings is acquisition.AcquisitionSettings
     assert issubclass(old.AcquisitionSettingsError, ValueError)
     assert issubclass(old.AcquisitionSettingsError, ReaderError)
+
+
+def test_reader_settings_apply_where_a_profile_has_them(tmp_path):
+    one = _write(tmp_path / "one.xls", ONE, _rows())
+    rows = [(500 + i, 0.1, 0.0, 0.2, 2.0, 0.0, 3.0 + i) for i in range(4)]
+    two = _write(tmp_path / "two.xls", TWO, rows)
+    assert sio.read_one(one, settings={"lock_in": "810"}).options == {}  # one lock-in: not applicable
+    s810 = sio.read_one(two, settings={"lock_in": "810", "other": 1})
+    assert s810.options == {"lock_in": "810"}
+    np.testing.assert_array_equal(s810.column("lock_in_r"), [0.2] * 4)
+    with pytest.raises(ReaderError, match="Unknown lock_in"):
+        sio.read_one(two, settings={"lock_in": "820"})
+    with pytest.raises(ReaderError, match="has no option"):
+        sio.read_one(one, options={"lock_in": "810"})  # options are strict

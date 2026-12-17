@@ -170,7 +170,12 @@ class ProfileReader(Reader):
         return 1.0 if cls.find(source) is not None else 0.0
 
     def read(
-        self, source: SourceFile, *, profile: Profile | None = None, options: Mapping[str, Any] | None = None
+        self,
+        source: SourceFile,
+        *,
+        profile: Profile | None = None,
+        options: Mapping[str, Any] | None = None,
+        settings: Mapping[str, Any] | None = None,
     ) -> list[RawScan]:
         if profile is not None and self.id not in profile.readers:
             raise ReaderError(f"Profile {profile.id!r} is not for the {self.id} reader.")
@@ -180,14 +185,14 @@ class ProfileReader(Reader):
             raise ReaderError(
                 f"{source.path}: no column row matches the {self.id} profile(s) {[p.id for p in profiles]}."
             )
-        return self.read_table(source, header, options or {})
+        return self.read_table(source, header, options or {}, settings or {})
 
     def read_table(
-        self, source: SourceFile, header: HeaderMatch, options: Mapping[str, Any]
+        self, source: SourceFile, header: HeaderMatch, options: Mapping[str, Any], settings: Mapping[str, Any]
     ) -> list[RawScan]:
         """One RawScan from the matched table (multi_scan overrides this)."""
         profile: Profile = header.match
-        opts = profile.resolve_options(options)
+        opts = profile.resolve_options(options, settings)
         idx = profile.column_indices(header.cells, opts)
         values, end, warnings = parse_rows(source.lines, header, (idx["x"],), where=str(source.path))
         columns = {role: values[:, j] for role, j in idx.items()}

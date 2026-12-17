@@ -126,6 +126,8 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
 - `series_phase_angle` and `rotate_lock_in` (Phase Mode 'Per series') moved to
   `src/spectralink/processing/steps/phase.py`; 1.x re-exports them. No change
   in results.
+- `tools/golden.py verify --engine 2.0` recomputes the golden sets with the
+  2.0 techniques.
 
 ### Added
 

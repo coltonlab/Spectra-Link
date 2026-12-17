@@ -44,11 +44,11 @@ class MultiScanReader(ProfileReader):
         return match
 
     def read_table(
-        self, source: SourceFile, header: HeaderMatch, options: Mapping[str, Any]
+        self, source: SourceFile, header: HeaderMatch, options: Mapping[str, Any], settings: Mapping[str, Any]
     ) -> list[RawScan]:
         profile, blocks = header.match
         width = len(profile.header)
-        opts = profile.resolve_options(options)
+        opts = profile.resolve_options(options, settings)
         idx = profile.column_indices(header.cells[:width], opts)
         x_columns = [b * width + idx["x"] for b in range(blocks)]
         values, end, warnings = parse_rows(source.lines, header, x_columns, where=str(source.path))

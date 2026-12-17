@@ -179,7 +179,12 @@ class Reader(ABC):
 
     @abstractmethod
     def read(
-        self, source: SourceFile, *, profile: Profile | None = None, options: Mapping[str, Any] | None = None
+        self,
+        source: SourceFile,
+        *,
+        profile: Profile | None = None,
+        options: Mapping[str, Any] | None = None,
+        settings: Mapping[str, Any] | None = None,
     ) -> list[RawScan]:
         """Every scan in the file: raw columns and instrument records, never processed values."""
 
@@ -224,12 +229,16 @@ def read(
     reader: str | None = None,
     profile: str | None = None,
     options: Mapping[str, Any] | None = None,
+    settings: Mapping[str, Any] | None = None,
     cache: ReadCache | None = DEFAULT_CACHE,
 ) -> tuple[RawScan, ...]:
     """Every scan in a file, or one scan with a ``'<file>|scan<N>'`` reference.
 
     reader / profile: force a reader or profile id instead of sniffing.
-    options: profile options (e.g. ``{"lock_in": "810"}``). cache: reads are
+    options: profile options (e.g. ``{"lock_in": "810"}``); one the file's
+    profile does not have is an error. settings: reader settings for any file
+    (e.g. the experiment's lock-in choice); a profile without the option ignores
+    it. cache: reads are
     cached by path, modification time and size (None to bypass).
     Raises ReaderError if the file is missing or unreadable.
     """
@@ -237,8 +246,17 @@ def read(
     if not file.is_file():
         raise ReaderError(f"File not found: {file}")
     opts = dict(options or {})
+    sets = dict(settings or {})
     stat = file.stat()
-    key = (str(file), stat.st_mtime_ns, stat.st_size, reader, profile, tuple(sorted(opts.items())))
+    key = (
+        str(file),
+        stat.st_mtime_ns,
+        stat.st_size,
+        reader,
+        profile,
+        tuple(sorted(opts.items())),
+        tuple(sorted(sets.items())),
+    )
     scans = cache.get(key) if cache is not None else None
     if scans is None:
         source = SourceFile(file, file.read_bytes())
@@ -247,7 +265,9 @@ def read(
         else:
             _builtin_readers()
             cls = READERS.get(reader)
-        scans = tuple(cls().read(source, profile=get_profile(profile) if profile else None, options=opts))
+        scans = tuple(
+            cls().read(source, profile=get_profile(profile) if profile else None, options=opts, settings=sets)
+        )
         if not scans:
             raise ReaderError(f"{file}: the {cls.id} reader found no scans.")
         if cache is not None:

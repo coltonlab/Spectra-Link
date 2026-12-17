@@ -102,15 +102,26 @@ class Profile:
             _cell_matches(p, c) for p, c in zip(self.header, cells, strict=True)
         )
 
-    def resolve_options(self, given: Mapping[str, Any] | None) -> dict[str, str]:
-        """Every option's value: the given one (checked) or the default.
+    def resolve_options(
+        self, given: Mapping[str, Any] | None, settings: Mapping[str, Any] | None = None
+    ) -> dict[str, str]:
+        """Every option's value (checked): given, else from settings, else the default.
 
-        Raises ReaderError for an option this profile does not have.
+        given: options meant for this profile; one it does not have raises
+        ReaderError. settings: experiment-wide reader settings (e.g. lock_in);
+        a profile takes those it has and ignores the rest, as a one-lock-in
+        file ignores the lock-in choice.
         """
         given = dict(given or {})
+        settings = settings or {}
         out = {}
         for name, option in self.options.items():
-            out[name] = option.check(given.pop(name)) if name in given else option.default
+            if name in given:
+                out[name] = option.check(given.pop(name))
+            elif name in settings:
+                out[name] = option.check(settings[name])
+            else:
+                out[name] = option.default
         if given:
             raise ReaderError(
                 f"Profile {self.id!r} has no option(s) {sorted(given)}; "
