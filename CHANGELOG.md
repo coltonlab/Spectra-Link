@@ -123,6 +123,9 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
 - The acquisition-settings parser moved to `src/spectralink/io/acquisition.py`
   (re-exported by `processors/public/acquisition_settings.py`). It now also
   reads the footer ("Scan k of n completed") of Oscope voltage-series files.
+- `series_phase_angle` and `rotate_lock_in` (Phase Mode 'Per series') moved to
+  `src/spectralink/processing/steps/phase.py`; 1.x re-exports them. No change
+  in results.
 
 ### Added
 

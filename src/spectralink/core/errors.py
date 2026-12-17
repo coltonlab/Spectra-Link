@@ -30,8 +30,11 @@ class SchemaError(SpectraLinkError):
     """Experiment metadata does not match the schema (or cannot be migrated)."""
 
 
-class ProcessingError(SpectraLinkError):
-    """A processing step cannot run on its input (missing input, no overlap, ...)."""
+class ProcessingError(SpectraLinkError, ValueError):
+    """A processing step cannot run on its input (missing input, no overlap, ...).
+
+    Also a ValueError, which 1.x callers of the shared functions catch.
+    """
 
 
 class FitError(SpectraLinkError):
