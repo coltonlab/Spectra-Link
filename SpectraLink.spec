@@ -36,7 +36,8 @@ block_cipher = None
 
 a = Analysis(
     ['main.py'],
-    pathex=[os.getcwd()],
+    # src/ holds the 2.0 package (spectralink) that the 1.x app imports its physics from
+    pathex=[os.getcwd(), os.path.join(os.getcwd(), 'src')],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,

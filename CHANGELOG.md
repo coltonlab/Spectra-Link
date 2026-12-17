@@ -7,8 +7,9 @@ Every user-visible change, and every change to a physics result, is listed here
 
 ### Changes to physics results
 
-All four equations below, and the setup values they use, are now at the top of
-`processors/public/colton_math_functions.py` (`MeasurementSetup`). The setup
+All four equations below, and the setup values they use, are now in
+`src/spectralink/core/conventions.py` (`MeasurementSetup`), re-exported for 1.x
+by `processors/public/colton_math_functions.py`. The setup
 values are interim (2026-12-17) until the experiment table records each
 setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
 
@@ -28,7 +29,7 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
 - **Absorbance needs a blank.** Without one, Absorption and ABS Temp Series
   show an error instead of −log10(volts). Signals are used as measured: a
   negative point is a gap instead of being made positive with |V|.
-- **hc for nm ↔ eV is now 1239.84193 eV nm everywhere** (`utils/constants.py`).
+- **hc for nm ↔ eV is now 1239.84193 eV nm everywhere** (`src/spectralink/core/constants.py`).
   Before, 1240 and 1239.84 were mixed: energies computed with 1240 drop by
   about 0.013 % (≈ 0.3 meV at 2.5 eV).
 - **Undefined points are NaN instead of being filled in.** Absorbance where
@@ -113,6 +114,12 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
 - The Franz-Keldysh tools show an "under construction" notice.
 - `processors/public/export_colton_data.py` and `plot_colton_graphs.py` are
   retired (they called functions that no longer exist) and raise on import.
+- The physics equations, setup values, uncertainties and constants moved to
+  the 2.0 core (`src/spectralink/core/conventions.py`, `constants.py`,
+  `units.py`). The 1.x modules re-export them under their old names, so both
+  versions use one implementation; the code is unchanged and results are
+  identical. The 1.x app finds the package through `utils/v2_bridge.py`, and
+  the PyInstaller spec now includes `src/`.
 
 ### Added
 
