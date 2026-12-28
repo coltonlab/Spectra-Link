@@ -1,5 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import pandas as pd
 from pathlib import Path
 import json
 from utils.project_manager import ProjectManager
@@ -329,6 +330,46 @@ class BaseProcessor:
         except Exception as e:
             logger.exception(f"Error loading raw data from {rel_path}")
         return None, None
+
+    @staticmethod
+    def _write_series_csv(
+        save_path: str,
+        x_label: str,
+        y_label: str,
+        processed: list[tuple[str, np.ndarray, np.ndarray]],
+    ) -> None:
+        """Write processed ``(label, x, y)`` traces to one CSV file.
+
+        ``x_label`` and ``y_label`` name the columns and must include the units.
+        Traces on an identical x grid share one x column. Otherwise each trace
+        gets its own x column, so no value is paired with the wrong x.
+        Repeated labels are numbered so no trace overwrites another.
+        """
+        if not any(len(x) for _, x, _ in processed):
+            raise ValueError("No data points to export; check the wavelength limits.")
+
+        labels = []
+        for label, _, _ in processed:
+            unique, count = label, 2
+            while unique in labels:
+                unique = f"{label} #{count}"
+                count += 1
+            labels.append(unique)
+
+        first_x = processed[0][1]
+        common_x = all(
+            np.array_equal(x, first_x, equal_nan=True) for _, x, _ in processed
+        )
+        columns = {x_label: first_x} if common_x else {}
+        for label, (_, x, y) in zip(labels, processed):
+            if not common_x:
+                columns[f"{x_label} - {label}"] = x
+            columns[f"{y_label} - {label}"] = y
+
+        # Series pad shorter traces with blanks when the lengths differ.
+        pd.DataFrame({key: pd.Series(v) for key, v in columns.items()}).to_csv(
+            save_path, index=False
+        )
 
     def save_fixed_plot(self, figure, file_path: str):
         """Common export logic for all processors."""
