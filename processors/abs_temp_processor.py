@@ -187,3 +187,25 @@ class ABSTempProcessor(BaseProcessor):
             logger.exception(f"ABSTempProcessor error for path: {path}")
             self.last_error = str(e)  # shown by the Analysis tab
             return False
+
+    def export_data(self, save_path: str, path=None) -> bool:
+        """Export the processed absorbance traces (O.D., or a.u. if normalized) to CSV."""
+        try:
+            json_data = self.get_json_data(path)
+            settings = self.get_settings(json_data)
+            traces = self._load_traces(json_data, settings)
+            if not traces:
+                raise ValueError("No temperature scans could be loaded.")
+
+            x_label = "Energy (eV)" if settings.get("convert_to_ev") else "Wavelength (nm)"
+            y_label = "Normalized Absorbance (a.u.)" if settings.get("normalize_to_peak") else "Absorbance (O.D.)"
+            processed = [
+                (trace["label"], *self._process_trace(trace["wavelengths"], trace["absorbance"], settings, i))
+                for i, trace in enumerate(traces)
+            ]
+            self._write_series_csv(save_path, x_label, y_label, processed)
+            return True
+        except Exception as e:
+            logger.exception(f"ABSTempProcessor.export_data error for path: {path}")
+            self.last_error = str(e)  # shown by the Analysis tab
+            return False

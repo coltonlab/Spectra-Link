@@ -105,6 +105,14 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
 - Importing a fitting dashboard no longer switches the matplotlib backend for
   the whole app; invalid escape sequences removed.
 
+- **EA Temp Series export keeps each scan's own wavelengths.** Before, every
+  temperature was written next to the first scan's wavelengths: scans with
+  equally many points on a different grid were paired with the wrong
+  wavelengths, and scans of different lengths could not be exported. Scans
+  that do not share one grid now get their own wavelength (or energy) column.
+  EA values are unchanged. Re-export older EA Temp CSVs whose scans were not
+  recorded on the same wavelengths.
+
 ### Changed
 
 - Exciton binding-energy tool: uncertainties are entered, shown and exported
@@ -130,6 +138,10 @@ setup; see `docs/PHYSICS_DECISIONS_2026-12-15.md`.
   2.0 techniques.
 
 ### Added
+
+- **ABS Temp Series data export.** "Export Data" writes the plotted absorbance
+  of every temperature to one CSV, laid out like the EA Temp Series export.
+  A failed export of either series now says why.
 
 - **Per-point uncertainties (1σ).** Each lock-in scan's noise is estimated
   from its quadrature channel (σ = std(diff Y′)/√2, `cmf.lock_in_noise`) and

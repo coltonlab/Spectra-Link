@@ -362,6 +362,8 @@ class AnalysisTab(QWidget):
             tech_map = {
                 "Absorption": "ABS",
                 "EA Voltage Series": "EA",
+                "ABS Temp Series": "ABS Temp",
+                "EA Temp Series": "EA Temp",
                 "Circular Dichroism (CD)": "CD",
                 "CD Series": "CD Series",
                 "Photoluminescence (PL)": "PL"
@@ -404,6 +406,8 @@ class AnalysisTab(QWidget):
             tech_map = {
                 "Absorption": "ABS",
                 "EA Voltage Series": "EA",
+                "ABS Temp Series": "ABS Temp",
+                "EA Temp Series": "EA Temp",
                 "Circular Dichroism (CD)": "CD",
                 "CD Series": "CD Series",
                 "Photoluminescence (PL)": "PL"
@@ -423,8 +427,10 @@ class AnalysisTab(QWidget):
         if not file_path:
             return
 
+        self._current_processor.last_error = None
         success = self._current_processor.export_data(file_path)
         if success:
             self.status_label.setText(f"Data exported to {Path(file_path).name}")
         else:
-            self.status_label.setText("Export failed")
+            reason = getattr(self._current_processor, "last_error", None)
+            self.status_label.setText(f"Export failed: {reason}" if reason else "Export failed")
