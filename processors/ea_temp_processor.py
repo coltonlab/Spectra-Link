@@ -1,5 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import pandas as pd
 from scipy.signal import savgol_filter
 from pathlib import Path
 from processors.base_processor import BaseProcessor
@@ -282,13 +283,17 @@ class EATempProcessor(BaseProcessor):
             traces = self._load_traces(json_data, settings)
             if not traces: return False
 
-            x_label = "Energy (eV)" if settings.get("convert_to_ev") else "Wavelength (nm)"
-            y_label = "Normalized EA (a.u.)" if settings.get("normalize_to_peak") else "Electroabsorption (mOD)"
-            processed = [
-                (trace["label"], *self._process_trace(trace["wavelengths"], trace["ea"], settings, i))
-                for i, trace in enumerate(traces)
-            ]
-            self._write_series_csv(save_path, x_label, y_label, processed)
+            export_dict = {}
+            use_ev = settings.get("convert_to_ev", False)
+            x_label = "Energy (eV)" if use_ev else "Wavelength (nm)"
+            y_prefix = "Normalized EA (a.u.)" if settings.get("normalize_to_peak") else "Electroabsorption (mOD)"
+
+            for i, trace in enumerate(traces):
+                x, y = self._process_trace(trace["wavelengths"], trace["ea"], settings, i)
+                if x_label not in export_dict: export_dict[x_label] = x
+                export_dict[f"{y_prefix} - {trace['label']}"] = y
+
+            pd.DataFrame(export_dict).to_csv(save_path, index=False)
             return True
         except Exception as e:
             logger.exception(f"EATempProcessor.export_data error for path: {path}")

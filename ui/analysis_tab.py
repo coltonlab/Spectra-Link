@@ -362,8 +362,6 @@ class AnalysisTab(QWidget):
             tech_map = {
                 "Absorption": "ABS",
                 "EA Voltage Series": "EA",
-                "ABS Temp Series": "ABS Temp",
-                "EA Temp Series": "EA Temp",
                 "Circular Dichroism (CD)": "CD",
                 "CD Series": "CD Series",
                 "Photoluminescence (PL)": "PL"
@@ -406,8 +404,6 @@ class AnalysisTab(QWidget):
             tech_map = {
                 "Absorption": "ABS",
                 "EA Voltage Series": "EA",
-                "ABS Temp Series": "ABS Temp",
-                "EA Temp Series": "EA Temp",
                 "Circular Dichroism (CD)": "CD",
                 "CD Series": "CD Series",
                 "Photoluminescence (PL)": "PL"
