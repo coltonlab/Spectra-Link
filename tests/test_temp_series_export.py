@@ -6,6 +6,7 @@ import pytest
 
 import processors.public.colton_math_functions as cmf
 from processors.abs_temp_processor import ABSTempProcessor
+from processors.ea_processor import EAProcessor
 from processors.ea_temp_processor import EATempProcessor
 
 GRID = np.array([400.0, 500.0, 600.0])
@@ -45,6 +46,21 @@ def _ea(second_grid=GRID):
     return _make(EATempProcessor, files, scans)
 
 
+def _ea_voltage(second_grid=GRID, voltages=(100, 200)):
+    """Two voltage scans with X = 1e-3 and 2e-3 V on a wider DC scan with T = 1 V."""
+    files = {
+        "dc": (np.array([300.0, 700.0]), np.array([1.0, 1.0])),
+        "v1": (GRID, np.full(3, 1e-3)),
+        "v2": (second_grid, np.full(len(second_grid), 2e-3)),
+    }
+    processor = _make(EAProcessor, files, [])
+    processor.get_json_data()["data_files"] = {
+        "transmission_file": "dc",
+        "voltage_scans": [{"file": f, "voltage": v} for f, v in zip(("v1", "v2"), voltages)],
+    }
+    return processor
+
+
 def test_abs_temp_export_values_on_common_grid(tmp_path):
     out = tmp_path / "abs.csv"
     assert _abs().export_data(str(out))
@@ -69,7 +85,37 @@ def test_ea_temp_export_values_on_common_grid(tmp_path):
     np.testing.assert_allclose(df.iloc[:, 2], cmf.EA(np.full(3, 2e-3), np.ones(3)))
 
 
-@pytest.mark.parametrize("make", [_abs, _ea])
+def test_ea_voltage_export_values_on_common_grid(tmp_path):
+    out = tmp_path / "ea.csv"
+    assert _ea_voltage().export_data(str(out))
+    df = pd.read_csv(out)
+    assert list(df) == [
+        "Wavelength (nm)", "Electroabsorption (mOD) - 100 V", "Electroabsorption (mOD) - 200 V",
+    ]
+    np.testing.assert_allclose(df.iloc[:, 0], GRID)
+    np.testing.assert_allclose(df.iloc[:, 1], cmf.EA(np.full(3, 1e-3), np.ones(3)))
+    np.testing.assert_allclose(df.iloc[:, 2], cmf.EA(np.full(3, 2e-3), np.ones(3)))
+
+
+def test_ea_voltage_export_keeps_repeated_voltages(tmp_path):
+    out = tmp_path / "ea.csv"
+    assert _ea_voltage(voltages=(100, 100)).export_data(str(out))
+    df = pd.read_csv(out)
+    assert list(df)[1:] == ["Electroabsorption (mOD) - 100 V", "Electroabsorption (mOD) - 100 V #2"]
+    np.testing.assert_allclose(df.iloc[:, 1], cmf.EA(np.full(3, 1e-3), np.ones(3)))
+    np.testing.assert_allclose(df.iloc[:, 2], cmf.EA(np.full(3, 2e-3), np.ones(3)))
+
+
+def test_ea_voltage_export_without_transmission_reports_why(tmp_path):
+    out = tmp_path / "ea.csv"
+    processor = _ea_voltage()
+    processor.get_json_data()["data_files"].pop("transmission_file")
+    assert not processor.export_data(str(out))
+    assert "transmission" in processor.last_error
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("make", [_abs, _ea, _ea_voltage])
 @pytest.mark.parametrize("grid", [SHIFTED, SHORT])
 def test_export_keeps_each_traces_own_wavelengths(tmp_path, make, grid):
     out = tmp_path / "series.csv"

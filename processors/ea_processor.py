@@ -1,5 +1,4 @@
 import numpy as np
-import pandas as pd
 import matplotlib.pyplot as plt
 from scipy.signal import savgol_filter
 from pathlib import Path
@@ -348,36 +347,24 @@ class EAProcessor(BaseProcessor):
             return False
 
     def export_data(self, save_path: str, path=None) -> bool:
-        """Exports the processed numerical data to a CSV file."""
+        """Export the processed EA traces (mOD, or a.u. if normalized) to CSV."""
         try:
             json_data = self.get_json_data(path)
             settings = self.get_settings(json_data)
             
             traces = self._load_traces(json_data, settings)
             if not traces:
-                return False
+                raise ValueError("The transmission scan or every voltage scan is missing or could not be read.")
 
-            export_dict = {}
-            use_ev = settings.get("convert_to_ev", False)
-            x_label = "Energy (eV)" if use_ev else "Wavelength (nm)"
-            
-            # Prefix for Y columns based on normalization
-            y_prefix = "Normalized EA (a.u.)" if settings.get("normalize_to_peak") else "Electroabsorption (mOD)"
-
-            for i, trace in enumerate(traces):
-                x, y = self._process_trace(trace["wavelengths"], trace["ea"], settings, i)
-                
-                # Only add the X column once
-                if x_label not in export_dict:
-                    export_dict[x_label] = x
-                
-                # Create a unique column name for this trace (e.g., "Electroabsorption (mOD) - 100V")
-                col_name = f"{y_prefix} - {trace['label']}"
-                export_dict[col_name] = y
-
-            df = pd.DataFrame(export_dict)
-            df.to_csv(save_path, index=False)
+            x_label = "Energy (eV)" if settings.get("convert_to_ev") else "Wavelength (nm)"
+            y_label = "Normalized EA (a.u.)" if settings.get("normalize_to_peak") else "Electroabsorption (mOD)"
+            processed = [
+                (trace["label"], *self._process_trace(trace["wavelengths"], trace["ea"], settings, i))
+                for i, trace in enumerate(traces)
+            ]
+            self._write_series_csv(save_path, x_label, y_label, processed)
             return True
-        except Exception:
+        except Exception as e:
             logger.exception(f"EAProcessor.export_data error for path: {path}")
+            self.last_error = str(e)  # shown by the Analysis tab
             return False
